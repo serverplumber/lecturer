@@ -30,6 +30,11 @@ today.
 - **Fish Audio's models** are the target engine for fiction. Kokoro stays
   the default for monographs, where saying a rare name the same way every
   time matters more than expression, and is fiction's fallback.
+- **Speech is generated locally, not through Fish's hosted API.** On
+  2026-12-24 the API charged about 25 dollars for a 90,000-word novel with
+  Drama 3, or 7.50 with s3-pro: too close to the price of a finished
+  audiobook. The text would also leave the machine, under terms that allow
+  training on it.
 - **Generation speed is not a constraint.** Quality and control come first.
 - **Checkable by a human, in plain text, without needing much of it.** The
   same standard as the monograph pipeline. The cast, voices, speakers and
@@ -379,6 +384,96 @@ enough to hear a wrong attribution but not to judge delivery.
   may some PDNC novels be; labels are stored as offsets in a gitignored
   work dir. Audio is shared only from a novel confirmed to be in the public
   domain.
+
+## Reference
+
+Everything looked up while scoping this, so that it needn't be found again.
+Read on 2026-12-24; these projects move quickly, so check before relying on
+a detail.
+
+### Script format
+
+A proposal, extending the tag line `io.py` reads today. `direction` is free
+text, so it gets its own line rather than a place inside the tag:
+
+```text
+[body speaker=girl]
+direction: she already knows the answer
+What did she say?
+
+[body speaker=american lang=es]
+Dos cervezas
+
+[body speaker=waitress spoken_in=es]
+Big ones?
+```
+
+No `speaker` means the narrator, so existing files stay valid. For phase 1,
+copy each work dir's `redactions/` aside first, redact again with the same
+flags, and `diff -r` the two. Leave out `glossed` unless its cache is
+complete, since a re-run would bill for the missing paragraphs.
+
+### Fish syntax
+
+- **Speakers:** `<|speaker:0|>` before each turn, numbered in the order the
+  reference clips are given.
+- **Pronunciation:** `<|phoneme_start|>EH1 N JH AH0 N IH1 R<|phoneme_end|>`
+  replaces one word, with its punctuation outside the tags. Drama 3 also
+  takes IPA there: `<|phoneme_start|>ˈɛndʒəˈnɪr<|phoneme_end|>`.
+- **Direction:** `[whispering]`, `[warm and happy]` before the words
+  affected. Drama 3 also takes paired tags around them:
+  `<whisper>Go on without me.</whisper>`.
+
+### Running Drama 3 in 8 GB
+
+`audio.cpp` runs both models. Its smallest file for the full Drama 3 model,
+`drama-3-backbone-8bit-experts-Q2_K.gguf`, is 15.88 GiB. The minimum-memory
+settings from its guide:
+
+```text
+--session-option moe_disk_experts=true
+--session-option moe_expert_cache_size=8
+--session-option moe_cpu_expert_layers=0
+```
+
+Add `moe_pin_experts=true` to hold the experts in RAM instead of reading
+them from disk, if there is enough. A `drama3-small` conversion also exists
+and has not been looked at. The runner passes phoneme tags through to the
+model for both, going by its tokenizer code; that is untested.
+
+### Engines considered
+
+| Engine | Why not |
+|---|---|
+| IndexTTS-2.5 | Clones a voice and separates it from emotion, in about 6 GB, but emotion is eight fixed levels. The next choice if Fish fails |
+| CosyVoice3 | Clones and takes instructions, Apache licence, but its built-in instructions are few: loud, soft, fast, slow, happy, sad, angry |
+| Qwen3-TTS 1.7B | Cloning and direction are in separate models. Useful for designing voices |
+| Higgs Audio v3 | Non-commercial licence |
+| DramaBox | About 24 GB, and no longer maintained |
+
+### Sources
+
+- Fish:
+  [code and Drama 3 licence](https://github.com/fishaudio/fish-speech),
+  [phoneme tags](https://docs.fish.audio/developer-guide/core-features/fine-grained-control/english.md),
+  [directing Drama 3](https://docs.fish.audio/features/text-to-speech/drama-3.md),
+  [S2-Pro licence](https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md)
+- Runner: [audio.cpp](https://github.com/0xShug0/audio.cpp), with
+  `docs/models/fish_drama3.md` and `docs/models/fish_audio.md`
+- Model files: [Drama 3](https://huggingface.co/Jmica/Drama-3-GGUF),
+  [S2-Pro, 4-bit](https://huggingface.co/abhinand/Fish-Audio-S2-Pro-Q4_K-GGUF-audiocpp)
+- Voices: [VCTK](https://datashare.ed.ac.uk/handle/10283/3443),
+  [english_dialects](https://huggingface.co/datasets/ylacombe/english_dialects),
+  [GLOBE](https://huggingface.co/datasets/MushanW/GLOBE_V3)
+- Other engines:
+  [IndexTTS-2.5](https://huggingface.co/IndexTeam/IndexTTS-2.5),
+  [CosyVoice3](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512),
+  [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)
+- Benchmark:
+  [PDNC](https://github.com/Priya22/project-dialogism-novel-corpus), novels
+  under `data/`, among them `TheSunAlsoRises` and `WinnieThePooh`. Each
+  folder holds `novel_text.txt` beside the two CSV files.
+- "Hills Like White Elephants" is in Hemingway's _Men Without Women_.
 
 ## Open questions
 
