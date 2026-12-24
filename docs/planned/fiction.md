@@ -1,0 +1,408 @@
+# Spec: fiction — full-cast audiobooks
+
+Status: not started, scoped only. Independent of the other specs in
+`docs/planned/`. Written for handoff to a fresh session — self-contained.
+Facts about speech models were read from their documentation and source on
+2026-12-24; nothing has been run or listened to yet.
+
+## Purpose
+
+Gloss a novel the way the pipeline already glosses a monograph, then
+perform it with a full cast. The gloss is the point. Handing fiction
+straight to a speech model gets either a flat reading or a guess, because
+who is speaking, what they sound like and what is going on under a line all
+have to be understood first, and that takes an LLM.
+
+Good dialogue makes this unavoidable. It is written with "he said" or with
+nothing at all, and no adverb to say how. The delivery is in the
+situation, not on the page.
+
+It is also the forcing case for making the pipeline handle kinds of text
+other than the monograph, since `redact()` hardcodes the monograph's layers
+today.
+
+## Decisions already made
+
+- **Full cast**, not one narrator shading each character. Distinct voices
+  carry a scene even where the direction is weak.
+- **The who's who is context for the model**, not something spoken. It can
+  therefore draw on the whole book; there is no listener to spoil.
+- **Fish Audio's models** are the target engine for fiction. Kokoro stays
+  the default for monographs, where saying a rare name the same way every
+  time matters more than expression, and is fiction's fallback.
+- **Generation speed is not a constraint.** Quality and control come first.
+- **Checkable by a human, in plain text, without needing much of it.** The
+  same standard as the monograph pipeline. The cast, voices, speakers and
+  delivery notes are text files that read well in a terminal or a screen
+  reader, and `review.md` says where to look, so checking means a short
+  list and not the whole book. Expect fewer people to check fiction, since
+  the stakes are usually lower: a wrong voice is a nuisance, where a wrong
+  citation misleads. So every doubt has a sensible default, and an
+  unchecked run still gives a good audiobook.
+- **Terminal messages don't give away the plot.** They report counts and
+  file names; the detail stays in the files, for whoever opens them.
+
+## Benchmarks
+
+In the order they are attempted. The first three are the working texts; the
+last two are the exam.
+
+1. **Hemingway, "Hills Like White Elephants"** (1927). A few pages, almost
+   all of it two people talking, with hardly a tag, about something neither
+   of them names. A flat reading misses the story, so it tests delivery and
+   little else. Short enough to check every note by hand and to hear many
+   times over. The characters are "the American" and "the girl", so the
+   cast list has to accept epithets.
+2. **Hemingway, _The Sun Also Rises_** (1926). Long runs of untagged talk,
+   a real cast, and a first-person narrator who is also a character. In
+   PDNC (below), so the speakers can be scored.
+3. **Milne, _Winnie-the-Pooh_** (1926). Also in PDNC. The opposite problem:
+   the tags are plain, and the voices are everything. An Eeyore who sounds
+   like Piglet is a failure anyone can hear. It also has hums to be spoken
+   or sung, comic misspellings, Capitals used for Importance, and a frame
+   in which the narrator tells the stories to Christopher Robin, who is
+   also in them.
+4. **Cormac McCarthy, _Stella Maris_.** The ultimate test. The whole book
+   is conversation between two people, with no quotation marks, no tags and
+   no narration to lean on. Attribution is pure turn-taking, which has a
+   failure of its own: lose one turn and every later line in the session is
+   swapped. Missing apostrophes matter too: "cant" and "wont" are real
+   words with other pronunciations.
+5. **Irvine Welsh.** Scots written as it sounds, dialogue opened with a
+   dash, and in _Trainspotting_ a narrator who changes from chapter to
+   chapter without announcing it. Accent belongs to the character, and the
+   spelling is a pronunciation guide that a speech model may read as
+   misspelt English.
+
+The first three are in the public domain in the United States, going by
+their dates, so audio from them can be shared there; check the rules
+elsewhere first. None of the five is in `texts/` yet.
+
+**Project Dialogism Novel Corpus** (PDNC) **tests the gloss.** Its
+annotators did by hand what the speaker half of this gloss does: 28 novels
+with every quotation labelled (`quotation_info.csv`: text, byte spans,
+speaker, addressees, quote type) and every character listed
+(`character_info.csv`: aliases, gender, major or minor). Run our gloss over
+the same text and compare. Two limits:
+
+- It says nothing about delivery, which has no answer key anywhere.
+- It has quotation marks. Stripping them out of its text gives a version
+  closer to McCarthy with the answers still known.
+
+A model may also have memorised novels this well known. The repository
+declares no licence, so fetch it locally and never commit it.
+
+**How each half is judged:**
+
+- _Speakers:_ scored against PDNC, overall and by quote type, with the
+  share left `unknown`. For the two-handers, count the points where the
+  turns swap.
+- _Delivery:_ by ear. Play the same scene blind, three ways: no notes, our
+  notes, and the notes from a different scene. If ours don't beat the other
+  two, the gloss is adding nothing.
+
+## Pipeline
+
+1. **Survey** (one call over the whole book). Drafts `synopsis.txt`, as
+   today, and `cast.toml`: id, name or epithet, aliases, gender, age,
+   the languages they speak and their accent in each, what the person is
+   like, and how that should sound.
+   Hand-editable, never regenerated. Two names that may be one person (a
+   disguise, a withheld identity) stay separate, with separate voices, and
+   the suspicion is noted in the file: one voice for both would reveal the
+   twist.
+2. **Who's who** (per chapter). Which cast entries appear, what each is
+   called there ("the tall man" is `holmes`), and who is narrating. Context
+   for step 3.
+3. **Gloss** (per scene). Speaker and delivery together, since both come
+   from the same reading of the scene; see below.
+4. **Casting.** Choosing a voice needs the understanding in `cast.toml`, so
+   the model matches characters to the available voices, or describes a
+   voice to be made. Code counts lines and shared scenes, reports how many
+   male and female voices the book needs, and lets characters with few
+   lines who never share a scene share a voice. Written to `voices.toml`,
+   hand-editable.
+
+The voice count comes out of step 4. It can't come first, since it depends
+on knowing who speaks.
+
+### The gloss
+
+The counterpart of `Glossator`: the synopsis, the cast, the who's who and
+the full chapter as a cached prefix, then one scene at a time. For each
+stretch of the scene the model returns:
+
+- the paragraph number and the words, verbatim
+- the speaker: a cast id, `narrator` or `unknown`
+- the language, where it isn't the book's own, and the language being
+  spoken where the author has translated it
+- a delivery note, only where a plain reading would be wrong
+
+**The delivery note is a reading of the scene.** It is what a director
+would tell the actor ("she has decided to stop answering him and is being
+polite"), inferred from everything around the line. It does not need words
+in the text to justify it: requiring that would leave the best dialogue
+flat.
+
+**Restraint is the default.** Most lines get no note. The writer left the
+adverb out on purpose, and a note on every line puts them all back.
+Overacting is the failure to watch for.
+
+The note stays in plain language in the script, and each reciter translates
+it: Fish into its bracketed tags, Kokoro into nothing, or at most a change
+of speed.
+
+### Languages and accents
+
+Two separate facts, kept in two places:
+
+- **What language the words are in** belongs to the stretch of text. The
+  gloss returns it (`lang`, which `Utterance` already has), splitting a
+  line where the speaker switches in the middle.
+- **How this person sounds in that language** belongs to the character.
+  `cast.toml` lists each language they speak, with an accent for each:
+
+```toml
+[american]
+languages = { en = "native, American", es = "fluent, American accent" }
+
+[waitress]
+languages = { es = "native, Spain", en = "Spanish accent" }
+```
+
+So the same Spanish sentence is read differently by the two of them, and a
+character can be flawless in one language and halting in another. Fluency
+belongs in the description, since a learner hesitates as well as
+mispronounces.
+
+**Speech the author has translated** is the case that hides. The words are
+printed in English, but the character is speaking Spanish. "Hills Like
+White Elephants" turns on it: the waitress's lines are printed in English,
+and the girl has to ask what she said. The gloss marks such lines
+`spoken_in = "es"` while `lang` stays `en`. They are read in English, in
+the character's own voice.
+
+Defaults, when the book doesn't say: a character speaks their first
+language without a foreign accent, and any other language with the accent
+of their first. The narrator reads foreign words as a well-read speaker of
+the book's language would. An accent the book never mentions or implies is
+left out, not guessed from a name.
+
+The voice must stay the same person across languages. Kokoro breaks this:
+it switches to another speaker for each language it was trained on
+(`_TONGUES` in `kokoro.py`), so an American man ordering in Spanish would
+become a Spanish woman. Under this profile it has to keep the character's
+voice and change only the phonemes, as it already does for Latin and Greek.
+
+### What can be checked
+
+| Claim | Check |
+|---|---|
+| The words are the author's | Always. Code finds each stretch in the source, in order, and the audio is made from the source, not the model's copy |
+| The speaker exists | The id must be in `cast.toml` |
+| The speaker is right | Against an explicit tag where there is one. In a two-hander, against alternation |
+| Unmarked words are speech at all | None per line; measured on the benchmarks |
+| The language is right | By writing system where it differs (`LanguageTagger`); otherwise none per line |
+| The accent is right | None. Read off `cast.toml` |
+| The delivery is right | None. It is an interpretation |
+
+A stretch that isn't found verbatim (same whitespace tolerance as
+`gloss.py`'s `_letters`) rejects the scene's response. It is kept, the
+scene falls back to the narrator, and `review.md` lists it.
+
+The last row departs from this project's rule that the model does only
+checkable work, but not without precedent: `Glossator`'s digressions are
+also the model's own judgement, bounded by a guard on the author's words.
+The same bound applies here. A bad note costs a badly read line and never a
+wrong word, and the notes sit in `redactions/` as plain text to be edited
+or deleted.
+
+## Interface changes
+
+**Profiles.** A profile (`monograph`, `fiction`) names its layers, model
+passes, variants and default reciter. `monograph` must produce the same
+output as today, byte for byte. Out of `Glossator`, for sharing: the
+write-through cache, the kept rejects, the usage counters and the spend
+gate. Every billed pass goes through the existing estimate, `--budget` and
+confirmation.
+
+**Script.** `Utterance` gains `speaker`, `direction` and `spoken_in`, all
+optional.
+
+- Layers that rebuild an utterance field by field must carry the new ones
+  over. `LanguageTagger`, `TongueInterpreter`, `Cantillator`, `Elocutor`
+  and `SeamMender` all construct a fresh `Utterance`, so a line split for
+  language would lose its speaker. Use `dataclasses.replace`.
+- `io.py`'s `_TAG` must learn them first. `read_redactions` silently drops
+  any block whose tag it doesn't match, so new tags would lose text.
+- Direction never goes in the text itself. Kokoro would read "[whisper]"
+  aloud.
+- `_signature` includes the new fields only when set, so existing audio
+  isn't re-rendered.
+- `_pause` needs a third, very short pause, for a line and its "he said"
+  inside one paragraph. Today that gap would be the 0.6 s paragraph pause.
+
+**Layers that harm fiction.** Both were reproduced on made-up lines:
+
+- `SeamMender` joins an interrupted line ("...you were—") to the next
+  speaker's reply.
+- `Elocutor` turns "Meet Ruth, 4 Elm Street" into "Meet Ruth four Elm
+  Street". Fiction leaves it out.
+
+Two more rest on a scholarly corpus. `LanguageTagger` takes Greek script
+for Ancient Greek, where a novel means Modern. `TongueInterpreter` is left
+out, since the gloss tags languages with the whole scene in view.
+
+**Text expansion is shared; pronunciation belongs to the engine.** Numbers,
+units and citations become plain words before any engine sees them. Units
+are a gap for every engine: espeak gives Kokoro "five em-gee" for "5 mg",
+and Fish's open code declares a `normalize` setting that nothing reads.
+`lexicon.json` stays the common source and each reciter translates it,
+reporting any entry it can't honour. Missing apostrophes can use the
+existing `as` mechanism (`"cant": {"as": "can't"}`).
+
+**Kokoro's settings move to Kokoro.** `Cantillator` writes breath commas
+into the shared script at a length tuned to Kokoro, so every engine
+inherits them.
+
+**`Reciter` takes a passage, not one utterance**, so an engine that voices
+several speakers together can. Kokoro loops over the lines as it does now.
+
+## The Fish reciter
+
+| | Drama 3 | S2-Pro |
+|---|---|---|
+| Exact pronunciation | IPA, or Arpabet | Arpabet only: English sounds |
+| Direction | Free-form tags in square brackets | Same |
+| Official memory requirement | 48 GB | 24 GB |
+| On an 8 GB card | Possibly, through `audio.cpp`'s disk-backed experts; 16-24 GB files | 4-bit version reported at about 5.3 GB |
+| Licence | Commercial use free under USD 500,000 revenue; no hosted service | Non-commercial only |
+
+Drama 3 is the target, for IPA; S2-Pro is the fallback. Read both licences
+in full before shipping this. Both run in a separate process, since neither
+belongs in this project's Python environment.
+
+**Voices** are each cloned from a short reference clip, and the accent
+comes mostly from the clip. Clips have three sources:
+
+1. **Collections recorded for speech research**, which is where casting
+   looks by default:
+
+    - VCTK (CC BY 4.0): 110 English speakers with various accents, made for
+      voice cloning.
+    - `english_dialects` (CC BY-SA 4.0): Irish, Scottish, Welsh, Northern,
+      Midlands and Southern British.
+    - GLOBE (CC0): a much larger and more varied set.
+
+   The first two require attribution. None has been checked for American
+   regional accents such as Appalachian.
+
+2. **A clip the user supplies.** Any voice can be named for the narrator or
+   for a character, in `voices.toml`, with the path to a clip and its
+   transcript. Lecturer uses it as given. What an engine's licence allows
+   is for the user to weigh, and Drama 3's restricts imitating identifiable
+   people, living or dead, without permission.
+
+3. **A designed voice.** Qwen3-TTS can make one from a description, for a
+   character nothing else fits.
+
+Casting picks the nearest accent it has and says in `voices.toml` when it
+is only approximate. A mild accent is better than a caricature.
+
+The `comment` tag on published files says the book is read "in the author's
+own voice". With a cloned voice that would read as a claim that the person
+recorded it, so fiction's tag says the voices are synthetic.
+
+**The model is downloaded on first use, after asking.** Lecturer never
+ships it: like Kokoro's files, it goes straight from its publisher to the
+user's machine. Unlike Kokoro's, it carries real restrictions and is a
+16-24 GB download, so the first run states the size, the licence's main
+limits (no imitating real people without permission, no hosted service) and
+a link to the full terms, then asks. `--yes` answers it for scripts, and a
+non-interactive run without `--yes` stops, the same as the spend gate on
+`redact --llm`.
+
+- Pin an exact revision and verify a checksum. The smaller GGUF files are
+  conversions published by third parties, so link to Fish Audio's own
+  licence rather than relying on the copy beside them.
+- Show "Built with Fish Audio" in the README once this ships, as the
+  licence asks of products that use the model.
+- Before release, ask Fish Audio whether a free tool that people run
+  themselves counts as a "Hosted Service". The definition also names
+  software kits and applications for text-to-speech.
+
+**Fish samples its audio.** Unlike Kokoro it can skip, repeat or garble
+words, and can say a name differently from one passage to the next. So:
+
+- Passages of about 300 characters, cut at sentence ends. This is the
+  maximum Fish's own service uses.
+- The previous audio as context for the next passage, as their service
+  does by default, reset at each scene so that a fault can't spread.
+- **A length check:** a passage much shorter or longer than its word count
+  predicts is retaken with a new seed. After a few failures it goes to
+  Kokoro and into `review.md`.
+- Audio and seed kept per passage, so that one bad line doesn't cost a
+  whole section, which is the smallest thing that can be redone today.
+
+The length check misses single dropped or swapped words. Transcribe the
+test pages once with a speech recogniser to count those. Add transcription
+to the pipeline only if the count warrants it.
+
+## Phases
+
+1. **Profiles and script format.** Done when every existing work dir
+   redacts to identical files.
+2. **Survey, who's who, gloss.** "Hills Like White Elephants" first: check
+   the turns, and read the delivery notes on the page before any audio
+   exists. If they aren't what a good director would say, no speech engine
+   will rescue them. Then score the speakers of _The Sun Also Rises_, as
+   printed and with its quotation marks stripped.
+3. **Fish trial.** "Hills Like White Elephants", by the three-way blind
+   test above. Also about 20 hard words from the corpus, each in three
+   different sentences, through Kokoro and Drama 3. It answers whether
+   Drama 3 runs in 8 GB, whether it can act on notes like these, whether
+   IPA holds a name steady, and how often words are skipped. If it fails,
+   repeat with S2-Pro. Include two or three regional accents from the voice
+   collections over a full page, to hear whether they drift.
+4. **Fish reciter and casting.** _The Sun Also Rises_ end to end, then
+   _Winnie-the-Pooh_, where the casting is the test.
+5. **The exam.** _Stella Maris_, then Welsh.
+
+Kokoro can speak the speaker half at any point after phase 2, which is
+enough to hear a wrong attribution but not to judge delivery.
+
+## Non-goals
+
+- No automatic merging of characters who may be the same person.
+- No hosted service. The Drama 3 licence excludes it.
+- No committed benchmark text. McCarthy and Welsh are in copyright, and so
+  may some PDNC novels be; labels are stored as offsets in a gitignored
+  work dir. Audio is shared only from a novel confirmed to be in the public
+  domain.
+
+## Open questions
+
+1. **Can Fish act on a sentence of direction,** or does the reciter have to
+   boil it down to a word or two? Its documentation lists short tags and
+   says free-form ones work.
+2. **Does a first-person narrator share a voice with the character?** Jake
+   both narrates and speaks in _The Sun Also Rises_; the narrator of _Pooh_
+   talks to Christopher Robin.
+3. **Can any available voice carry Scots?** Untested. The accent could come
+   from the reference clip, the spelling, or IPA.
+4. **What speaker accuracy is good enough?** Set it after the first PDNC
+   score, by listening to how disruptive the errors are.
+5. **Thoughts and quoted letters:** the character's voice or the
+   narrator's?
+6. **Can Fish hold one voice across languages, and be told which accent to
+   use?** Its documented `language` setting affects how numbers are spelled
+   out, not the accent. A cloned voice may carry its own accent into every
+   language, which is right for the American's Spanish and wrong for a true
+   bilingual. A second reference clip per language is the likely answer.
+   Add a Spanish line, read both ways, to the Fish trial.
+7. **Should translated speech carry an accent?** The spec says no: a
+   Spaniard speaking Spanish to a Spaniard has none. Some audiobooks do it
+   anyway, to remind the listener whose language it is.
+8. **Books not written in English.** `Utterance.lang` defaults to `en`
+   throughout, and the redactional layers assume it. Out of scope until
+   there is a book to force it.

@@ -46,6 +46,7 @@ something unverifiable, that's the thing to push back on.
   ends of the same tier-1/tier-2 relationship), and `main.py` (the `App`
   class and `main()`). No behaviour changed in the split — every function
   kept its body, only import lines and file boundaries moved.
+
 - `extraction/` — strategy-pattern extractors (epub, pdf) producing
   `Section`s of running text with `[^ref]`-anchored footnotes. `pdf.py`'s
   `ref` is `p{page}-n{number}` — `page` reads the PDF's own embedded page
@@ -180,6 +181,7 @@ something unverifiable, that's the thing to push back on.
   blocker for this group; actually wiring Marker in is. The one file with
   no extractor at all — the `.djvu` of _Eros and Magic_ — still just
   duplicates a title already extracted from its EPUB.
+
 - `redaction/` — redactional layers (`Redactor`s, applied in order)
   reworking the extraction into a `Script` of `Utterance`s tagged with a
   delivery `Manner`, ready for the TTS. Named for redaction criticism.
@@ -224,6 +226,7 @@ something unverifiable, that's the thing to push back on.
   `draft-classical` against `temple_gates`; a hardcoded model list was
   rejected in favour of this since it would only go stale as new models
   ship.
+
 - **Citation dictation**, in `redaction/elocution/` — inline scholarly
   citations ("1 Cor 10:2–4", "Or. 32.9.6–10") are author's-own-prose, not
   apparatus, so they can't be dropped like bare footnotes; they need to be
@@ -623,6 +626,7 @@ something unverifiable, that's the thing to push back on.
       EPUB's own markup) were recovered by `redact --llm` with no billed
       call, and `estimate-gloss` then reported nothing left; the estimator
       fix was verified synthetically, since that real state was used up.
+
 - `recitation/` — speaks the script (the `recite` verb): `Reciter` strategy
   protocol, one WAV per section into the work dir's `audio/`.
   `KokoroReciter` runs Kokoro-82M via kokoro-onnx (pure wheels, CPU ~4×
@@ -674,12 +678,15 @@ something unverifiable, that's the thing to push back on.
   level; `draft-lexicon` seeds it with a cheap LLM sweep (never
   overwriting hand-edits), and audio signatures include per-section lexicon
   digests so editing an entry re-renders only the sections that use it.
+
 - `texts/` — source monographs (gitignored; copyrighted material).
+
 - `elocution/` (or wherever `elocution_dir` points) holds
   `redaction/elocution/canon.py`'s tier 1 — `classical_sigla.toml` today,
   the shared sigla canon every book draws on. Not a work dir (it outlives
   any one book), but self-ignoring the same way, and gitignored from a dev
   checkout via `lecturer.conf` — see `docs/contributing.md`.
+
 - Working directories (e.g. `./eros_magic`) are created by the CLI wherever
   `-o` points (`-d` belongs to cement's `--debug`). Each contains a copy of
   the source document, a `working_text` symlink to it, a `sections/`
@@ -810,6 +817,7 @@ records the real run that forced it.
   would mean reaching into `anthropic.lib._parse`'s private internals to
   get at a `Message.usage` that never survives the SDK's own
   `ValidationError` unwind.
+
 - **`--budget`/confirmation gate on `redact --llm`**: never let `--llm`
   spend anything silently. `Redact._default` computes the estimate, prints
   it, and requires either an interactive `y` or `--yes` before any billed
@@ -850,6 +858,7 @@ records the real run that forced it.
   follow-up `estimate-gloss` priced the remaining 12 from that run's own
   real `gloss_usage.jsonl` history instead of cold-starting, confirming the
   gate and `estimate-gloss` together hold end to end.
+
 - **Edge case, surfaced switching this project's own default model**:
   `gloss_cache.json` was originally scoped per exact model version —
   `Glossator._key` hashed `provider.label` alongside the paragraph and its
@@ -891,6 +900,7 @@ records the real run that forced it.
   (assumed), and Opus 5.5's real cache minimum (opus-5's 512 assumed).
   No `--sections`-style scoping exists on `redact`; the cache is
   paragraph-cheap on a re-run regardless.
+
 - **Found completing `eros_magic` for real, glossing under
   `claude-opus-4-8`**:
     - `AnthropicProvider.ask` used `messages.parse` (non-streaming); the
@@ -976,3 +986,5 @@ spec per file, deleted once it's settled:
   copyleft-licensed document turns up to run through the full chain.
 - `shared-canon.md` — a cross-person citation canon beyond
   `canon.py`'s per-machine tier 1.
+- `fiction.md` — full-cast audiobooks of novels: an LLM gloss of
+  who speaks and how, casting, and a Fish Audio reciter alongside Kokoro.
