@@ -19,7 +19,10 @@ situation, not on the page.
 
 It is also the forcing case for making the pipeline handle kinds of text
 other than the monograph, since `redact()` hardcodes the monograph's layers
-today.
+today. Technical books, with mathematics and diagrams, are meant to follow.
+Fiction is the cheap way to find out whether a new kind of text can be
+added without disturbing the ones already there, so the boundary matters as
+much as the novels do; see Architecture.
 
 ## Decisions already made
 
@@ -46,10 +49,14 @@ today.
   unchecked run still gives a good audiobook.
 - **Terminal messages don't give away the plot.** They report counts and
   file names; the detail stays in the files, for whoever opens them.
+- **Text types know nothing about each other.** Monograph code never
+  mentions fiction, nor the reverse.
+- **The book decides what it contains; the type decides how that is
+  performed.** Novels have footnotes, diagrams and mathematics too.
 
 ## Benchmarks
 
-In the order they are attempted. The first three are the working texts; the
+In the order they are attempted. The first four are the working texts; the
 last two are the exam.
 
 1. **Hemingway, "Hills Like White Elephants"** (1927). A few pages, almost
@@ -67,21 +74,25 @@ last two are the exam.
    or sung, comic misspellings, Capitals used for Importance, and a frame
    in which the narrator tells the stories to Christopher Robin, who is
    also in them.
-4. **Cormac McCarthy, _Stella Maris_.** The ultimate test. The whole book
+4. **Abbott, _Flatland_** (1884). A first-person novel with diagrams and
+   some geometry, so it tests the architecture and not the acting. Until
+   something can describe a figure, it passes if the captions are read, the
+   diagrams are listed in `review.md`, and nothing is garbled.
+5. **Cormac McCarthy, _Stella Maris_.** The ultimate test. The whole book
    is conversation between two people, with no quotation marks, no tags and
    no narration to lean on. Attribution is pure turn-taking, which has a
    failure of its own: lose one turn and every later line in the session is
    swapped. Missing apostrophes matter too: "cant" and "wont" are real
    words with other pronunciations.
-5. **Irvine Welsh.** Scots written as it sounds, dialogue opened with a
+6. **Irvine Welsh.** Scots written as it sounds, dialogue opened with a
    dash, and in _Trainspotting_ a narrator who changes from chapter to
    chapter without announcing it. Accent belongs to the character, and the
    spelling is a pronunciation guide that a speech model may read as
    misspelt English.
 
-The first three are in the public domain in the United States, going by
+The first four are in the public domain in the United States, going by
 their dates, so audio from them can be shared there; check the rules
-elsewhere first. None of the five is in `texts/` yet.
+elsewhere first. None of the six is in `texts/` yet.
 
 **Project Dialogism Novel Corpus** (PDNC) **tests the gloss.** Its
 annotators did by hand what the speaker half of this gloss does: 28 novels
@@ -132,6 +143,9 @@ The voice count comes out of step 4. It can't come first, since it depends
 on knowing who speaks.
 
 ### The gloss
+
+A scene is whatever the author marks off: a chapter, or a stretch between
+breaks inside one. A chapter with no breaks is one scene.
 
 The counterpart of `Glossator`: the synopsis, the cast, the who's who and
 the full chapter as a cached prefix, then one scene at a time. For each
@@ -196,8 +210,9 @@ left out, not guessed from a name.
 The voice must stay the same person across languages. Kokoro breaks this:
 it switches to another speaker for each language it was trained on
 (`_TONGUES` in `kokoro.py`), so an American man ordering in Spanish would
-become a Spanish woman. Under this profile it has to keep the character's
-voice and change only the phonemes, as it already does for Latin and Greek.
+become a Spanish woman. When an utterance names a speaker, it has to keep
+that character's voice and change only the phonemes, as it already does for
+Latin and Greek.
 
 ### What can be checked
 
@@ -222,30 +237,113 @@ The same bound applies here. A bad note costs a badly read line and never a
 wrong word, and the notes sit in `redactions/` as plain text to be edited
 or deleted.
 
-## Interface changes
+## Architecture
 
-**Profiles.** A profile (`monograph`, `fiction`) names its layers, model
-passes, variants and default reciter. `monograph` must produce the same
-output as today, byte for byte. Out of `Glossator`, for sharing: the
-write-through cache, the kept rejects, the usage counters and the spend
-gate. Every billed pass goes through the existing estimate, `--budget` and
-confirmation.
+```text
+extraction   text with markers, and a table of what they point to  (shared)
+parts        notes, citations, dialogue; later figures, equations  (shared)
+types        monograph, fiction: how each part is performed        (separate)
+script       words, speaker, direction, language, pause            (shared)
+engines      Kokoro, Fish                                          (shared)
+```
 
-**Script.** `Utterance` gains `speaker`, `direction` and `spoken_in`, all
-optional.
+**Extraction** already works this way for footnotes: a `[^ref]` marker in
+the text and an entry in a table. Scene breaks, figures and equations join
+the same table, each entry with its kind and its original content. A marker
+can sit in the middle of a sentence, which an equation needs. Extraction
+looks for every kind in every book, whatever the type, and marks them
+without judging them.
+
+**A part** handles one kind of content: it interprets it, offers ways of
+speaking it, checks the result and says what belongs in `review.md`. The
+check belongs to the part because it differs: prose is compared with the
+source, an equation spoken by fixed rules can be checked against those
+rules, and a description of a diagram is interpretation. Parts know nothing
+of types or of each other.
+
+**A type** is a short recipe: which layers run and in what order, how each
+part is performed, the variants, the model passes, the sections skipped by
+default, the published `comment` tag and the default engine. The same part
+can be performed in different ways. A monograph's footnote is respoken as
+the lecturer's aside. A novel's is the author's prose, so it is read
+verbatim, in the voice of whoever wrote it: the notes in _Pale Fire_ are a
+character's. Types never import each other.
+
+**Content with no part to speak it** is left out of the audio, except for
+its caption, and listed in `review.md`. It is never read out as debris.
+
+**Engines** see only the script. A type names its default and nothing more;
+otherwise there would be a Kokoro per type.
+
+**The interface** the verbs call, in outline:
+
+| Member | Purpose |
+|---|---|
+| `name` | `monograph` or `fiction` |
+| `variants` | Each with whether it is billed. A billed one is never built implicitly |
+| `engine` | The default reciter |
+| `estimate(...)` | The billed passes still to run, priced. Separate, so that the shared spend gate can run before anything is spent |
+| `redact(...)` | Returns the script, the review entries and a summary for the terminal |
+| `skip(title)` | Whether a section is left unspoken by default |
+
+Monographs keep `book`, `glossed` and `verbatim`. Fiction has `book`, one
+narrator reading plainly, and `cast`, the full gloss. `--llm` means the
+type's billed variant, and `--verbatim-notes` is refused for fiction.
+
+**The type is chosen once**, with `extract --type fiction`, and recorded in
+a small hand-editable file in the work dir. With no such file the type is
+`monograph`, so existing work dirs need no change.
+
+Keep it plain: parts are modules, a type is a module that calls them, and
+the types are listed in one dictionary. No plugin system.
+
+### What is tangled today
+
+| Where | Monograph knowledge in shared code |
+|---|---|
+| `redact()` | Fixed layers, citation systems, bibliography |
+| `_redact_phase` | Picks the variant from the weaver's class; reports footnotes |
+| `_ensure_redactions` | Refuses `glossed` by name |
+| `Redact` controller | `--llm` builds a `Glossator`; `--verbatim-notes` |
+| `estimate.py`, `providers.py` | Priced around `Glossator`; holds its response schema |
+| `io.py` | `review.md`'s sections are citations and reverted paragraphs |
+| `recitation/__init__.py` | `APPARATUS`, and the "author's own voice" tag |
+
+Out of `Glossator`, for sharing: the write-through cache, the kept rejects,
+the usage counters and the spend gate. Every billed pass goes through the
+existing estimate, `--budget` and confirmation. This can wait for fiction's
+first billed pass, which will show what actually needs sharing.
+
+### Script
+
+`Utterance` gains `speaker`, `direction`, `spoken_in` and `pause`, all
+optional. They describe a performance, not fiction: a Platonic dialogue
+needs speakers too.
 
 - Layers that rebuild an utterance field by field must carry the new ones
-  over. `LanguageTagger`, `TongueInterpreter`, `Cantillator`, `Elocutor`
-  and `SeamMender` all construct a fresh `Utterance`, so a line split for
-  language would lose its speaker. Use `dataclasses.replace`.
-- `io.py`'s `_TAG` must learn them first. `read_redactions` silently drops
-  any block whose tag it doesn't match, so new tags would lose text.
+  over. `LanguageTagger`, `TongueInterpreter`, `Cantillator`, `Elocutor`,
+  `SeamMender`, `NoteDropper` and `weave_utterance` all construct a fresh
+  `Utterance`, so a line split for language would lose its speaker. Use
+  `dataclasses.replace`.
+- `io.py`'s reader must learn them before the writer does.
+  `read_redactions` silently drops any block whose tag it doesn't match, so
+  new tags would lose text. People edit these files, so accept the
+  attributes in any order, and make an unknown one an error.
 - Direction never goes in the text itself. Kokoro would read "[whisper]"
   aloud.
 - `_signature` includes the new fields only when set, so existing audio
-  isn't re-rendered.
-- `_pause` needs a third, very short pause, for a line and its "he said"
-  inside one paragraph. Today that gap would be the 0.6 s paragraph pause.
+  isn't re-rendered, and by name, so that `speaker=es` and `spoken_in=es`
+  don't hash alike.
+- `pause` says how the utterance follows the one before it, when that isn't
+  the usual gap. `_pause` sees two utterances and can't tell whether they
+  share a paragraph, so a line and its "he said" would be 0.6 s apart.
+  Equations will need it too: "a over b plus c" is ambiguous without one.
+- Monographs have the same fault wherever `LanguageTagger` splits a
+  paragraph: `temple_gates`' `book` has 238 changes of language between
+  neighbouring utterances, each given the full paragraph pause. Fixing it
+  changes monograph output, so it is a separate change.
+
+### Layers and engines
 
 **Layers that harm fiction.** Both were reproduced on made-up lines:
 
@@ -268,10 +366,15 @@ existing `as` mechanism (`"cant": {"as": "can't"}`).
 
 **Kokoro's settings move to Kokoro.** `Cantillator` writes breath commas
 into the shared script at a length tuned to Kokoro, so every engine
-inherits them.
+inherits them. Fiction leaves the layer out and Kokoro applies the same
+pointing itself. The monograph has to keep the layer, or its files and
+audio signatures would all change. Kokoro can still point everything it is
+given: a second pass over all 7,201 utterances redacted so far changed
+none.
 
 **`Reciter` takes a passage, not one utterance**, so an engine that voices
 several speakers together can. Kokoro loops over the lines as it does now.
+This waits for the Fish reciter, the first to need it.
 
 ## The Fish reciter
 
@@ -355,13 +458,32 @@ to the pipeline only if the count warrants it.
 
 ## Phases
 
-1. **Profiles and script format.** Done when every existing work dir
-   redacts to identical files.
-2. **Survey, who's who, gloss.** "Hills Like White Elephants" first: check
-   the turns, and read the delivery notes on the page before any audio
-   exists. If they aren't what a good director would say, no speech engine
-   will rescue them. Then score the speakers of _The Sun Also Rises_, as
-   printed and with its quotation marks stripped.
+1. **The boundary.** No LLM and no new engine.
+
+    1. Take the monograph regression baseline (see Reference). It only
+       shows that monographs still come out the same. Fiction has nothing
+       to be compared with yet, and builds its own from the benchmarks.
+    2. Separate the monograph from the shared code, with no change in
+       behaviour.
+    3. Extend the script format.
+    4. Generalise the marker table, holding footnotes and scene breaks. A
+       type that doesn't use scene breaks puts back what was printed.
+    5. Add `fiction` with only its `book` variant.
+
+   Done when monographs redact to identical files, and step 5 needed no
+   edit to monograph code and no branch on the type in shared code. If it
+   did, the boundary is in the wrong place. Before settling the interface,
+   trace a page of _Flatland_ with a diagram, and one with an equation from
+   any technical book, through it on paper.
+
+2. **Survey, who's who, gloss.** PDNC's novels are plain text, so this
+   needs a `.txt` extractor; only `.epub` and `.pdf` are registered today.
+   "Hills Like White Elephants" first: check the turns, and read the
+   delivery notes on the page before any audio exists. If they aren't what
+   a good director would say, no speech engine will rescue them. Then score
+   the speakers of _The Sun Also Rises_, as printed and with its quotation
+   marks stripped.
+
 3. **Fish trial.** "Hills Like White Elephants", by the three-way blind
    test above. Also about 20 hard words from the corpus, each in three
    different sentences, through Kokoro and Drama 3. It answers whether
@@ -369,8 +491,11 @@ to the pipeline only if the count warrants it.
    IPA holds a name steady, and how often words are skipped. If it fails,
    repeat with S2-Pro. Include two or three regional accents from the voice
    collections over a full page, to hear whether they drift.
+
 4. **Fish reciter and casting.** _The Sun Also Rises_ end to end, then
-   _Winnie-the-Pooh_, where the casting is the test.
+   _Winnie-the-Pooh_, where the casting is the test. Then _Flatland_, which
+   needs extraction to mark figures.
+
 5. **The exam.** _Stella Maris_, then Welsh.
 
 Kokoro can speak the speaker half at any point after phase 2, which is
@@ -379,6 +504,8 @@ enough to hear a wrong attribution but not to judge delivery.
 ## Non-goals
 
 - No automatic merging of characters who may be the same person.
+- No spoken equations or described diagrams yet. They have a place in the
+  design and are listed for review until something can speak them.
 - No hosted service. The Drama 3 licence excludes it.
 - No committed benchmark text. McCarthy and Welsh are in copyright, and so
   may some PDNC novels be; labels are stored as offsets in a gitignored
@@ -406,12 +533,25 @@ Dos cervezas
 
 [body speaker=waitress spoken_in=es]
 Big ones?
+
+[body pause=short]
+the woman asked.
 ```
 
-No `speaker` means the narrator, so existing files stay valid. For phase 1,
-copy each work dir's `redactions/` aside first, redact again with the same
-flags, and `diff -r` the two. Leave out `glossed` unless its cache is
-complete, since a re-run would bill for the missing paragraphs.
+No `speaker` means the narrator, so existing files stay valid. `direction:`
+counts only on the line straight after the tag; no utterance redacted so
+far begins with that word.
+
+### Monograph regression baseline
+
+The `redactions/` already on disk won't do: some date from July and August
+2026, and the redaction code has changed since, so a diff would show old
+changes along with new ones. Instead, copy all eight work dirs to scratch,
+redact `book` and `verbatim` there with the code as it stands before phase
+1, and keep the result. After each step, do the same with the new code and
+`diff -r` the two. Leave out `glossed` unless its cache is complete, since
+a re-run would bill for the missing paragraphs. Use the same shared sigla
+canon for both runs.
 
 ### Fish syntax
 
@@ -501,3 +641,5 @@ model for both, going by its tokenizer code; that is untested.
 8. **Books not written in English.** `Utterance.lang` defaults to `en`
    throughout, and the redactional layers assume it. Out of scope until
    there is a book to force it.
+9. **Should figures reach the listener?** The output is audio only today. A
+   technical book may want its figures published alongside.
