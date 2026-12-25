@@ -292,6 +292,14 @@ Scene breaks are found from printed ornaments, drawn rules and, in EPUBs,
 layout: a gap followed by a paragraph without the usual indent, read from
 the stylesheet. `extraction/gaps.py` lists what it misses.
 
+Pictures in EPUBs are lifted out into the work dir's `figures/`, each once,
+with the sentences it appears in. Someone who can see it, or a model, writes
+what to say in its place or drops in a recording. A picture that is only a
+divider is flagged as a scene break, by code or by hand. Still to do:
+speaking the answers, and pictures in PDFs. Fiction needs its own list of
+sections to skip: novels are full of half titles and "also by" pages, which
+the monograph's list doesn't name.
+
 **A part** handles one kind of content: it interprets it, offers ways of
 speaking it, checks the result and says what belongs in `review.md`. The
 check belongs to the part because it differs: prose is compared with the

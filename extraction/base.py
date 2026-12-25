@@ -1,7 +1,7 @@
 """Core types for the extraction strategies."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol, Self
@@ -103,17 +103,45 @@ def is_ornament(paragraph: str) -> bool:
     return _ORNAMENT.fullmatch(paragraph) is not None
 
 
+@dataclass
+class Figure(Marked):
+    """A picture: a diagram, a plate, or words the publisher set as an image.
+
+    Named by its contents, so one used many times is one entry with many
+    markers, and keeps its name when the book is extracted again. ``text``
+    is empty, there being nothing a voice could read; ``alt`` is the
+    publisher's own description, where one was written.
+    """
+
+    image: bytes = field(repr=False)
+    suffix: str
+    alt: str = ""
+
+    @property
+    def marker(self) -> str:
+        return f"[figure {self.ref}]"
+
+
 def put_back(text: str, entries: Iterable[Marked]) -> str:
     """``text`` as printed, each entry's own words in place of its marker.
 
     A paragraph left with nothing in it, as a drawn rule's is, goes.
     """
-    restored = text
-    for entry in entries:
-        restored = restored.replace(entry.marker, entry.text)
-    if restored == text:
+    present = [entry for entry in entries if entry.marker in text]
+    if not present:
         return text
-    return "\n\n".join(part for part in restored.split("\n\n") if part.strip())
+    paragraphs = []
+    for paragraph in text.split("\n\n"):
+        restored = paragraph
+        for entry in present:
+            restored = restored.replace(entry.marker, entry.text)
+        if restored != paragraph:
+            # Taking a marker out of a sentence leaves the space either side.
+            restored = " ".join(restored.split())
+            if not restored:
+                continue
+        paragraphs.append(restored)
+    return "\n\n".join(paragraphs)
 
 
 @dataclass
@@ -146,6 +174,10 @@ class Section:
     def breaks(self) -> list[SceneBreak]:
         return [entry for entry in self.marked if isinstance(entry, SceneBreak)]
 
+    @property
+    def figures(self) -> list[Figure]:
+        return [entry for entry in self.marked if isinstance(entry, Figure)]
+
 
 @dataclass
 class Extraction:
@@ -161,23 +193,46 @@ class Extraction:
     def footnotes(self) -> list[Footnote]:
         return [note for section in self.sections for note in section.footnotes]
 
-    def putting_back(self, kind: type[Marked]) -> Self:
-        """This extraction with one kind of entry printed again, not marked.
+    @property
+    def figures(self) -> list[Figure]:
+        """The book's pictures, each once, in order of first appearance."""
+        found = {figure.ref: figure for section in self.sections for figure in section.figures}
+        return list(found.values())
 
-        For a kind of text that has no use for it. Extraction marks whatever
+    def putting_back(self, *kinds: type[Marked]) -> Self:
+        """This extraction with some kinds of entry printed again, not marked.
+
+        For a kind of text that has no use for them. Extraction marks whatever
         it finds in every book, without knowing who will read it.
         """
-        return replace(
-            self,
-            sections=[
-                replace(
-                    section,
-                    text=put_back(section.text, (e for e in section.marked if isinstance(e, kind))),
-                    marked=[e for e in section.marked if not isinstance(e, kind)],
-                )
-                for section in self.sections
-            ],
-        )
+        sections = []
+        for section in self.sections:
+            back = [entry for entry in section.marked if isinstance(entry, kinds)]
+            kept = [entry for entry in section.marked if not isinstance(entry, kinds)]
+            sections.append(replace(section, text=put_back(section.text, back), marked=kept))
+        return replace(self, sections=sections)
+
+    def breaking_at(self, figures: Container[str]) -> Self:
+        """This extraction with the pictures of these refs marked as breaks.
+
+        Only where one is a paragraph of its own. The break takes the
+        picture's ref, and like it may stand in several places.
+        """
+        sections = []
+        for section in self.sections:
+            paragraphs = section.text.split("\n\n")
+            marked = []
+            for entry in section.marked:
+                if isinstance(entry, Figure) and entry.ref in figures:
+                    pause = SceneBreak(ref=entry.ref, text="")
+                    if entry.marker in paragraphs:
+                        marked.append(pause)
+                    paragraphs = [pause.marker if p == entry.marker else p for p in paragraphs]
+                    if not any(entry.marker in p for p in paragraphs):
+                        continue
+                marked.append(entry)
+            sections.append(replace(section, text="\n\n".join(paragraphs), marked=marked))
+        return replace(self, sections=sections)
 
 
 class Extractor(Protocol):

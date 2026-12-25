@@ -73,7 +73,7 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
         f"{directory} currently holds '{existing.name}';\n"
         f"replacing it with '{document.name}' rebuilds everything: "
         "sections/, redactions/, and audio/ will be removed\n"
-        "(caches and lexicon.json are kept — delete them yourself if they "
+        "(caches, figures/ and lexicon.json are kept — delete them yourself if they "
         "belong to the old book)."
     )
     try:

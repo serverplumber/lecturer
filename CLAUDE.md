@@ -61,9 +61,12 @@ something unverifiable, that's the thing to push back on.
 - `extraction/` — strategy-pattern extractors (epub, pdf) producing
   `Section`s of running text with markers, and a table (`Section.marked`)
   of what they point to: `[^ref]` for a `Footnote`, `[break b1]` for a
-  `SceneBreak`. Every book is marked the same way whatever its kind; a kind
+  `SceneBreak`, `[figure 1a2b3c4d]` for a `Figure` (named by its contents,
+  so one entry serves every appearance; EPUB only so far). Every book is
+  marked the same way whatever its kind; a kind
   with no use for an entry asks for it back as printed
-  (`Extraction.putting_back`), as monographs do with breaks. Printed
+  (`Extraction.putting_back`), as monographs do with breaks and
+  figures. Printed
   ornaments and `<hr>` rules count as breaks, and in an EPUB so does a gap
   followed by an unindented paragraph, read from the book's stylesheet
   (`gaps.py`, which also says what it is known to miss; expect to extend it
@@ -693,6 +696,16 @@ something unverifiable, that's the thing to push back on.
   level; `draft-lexicon` seeds it with a cheap LLM sweep (never
   overwriting hand-edits), and audio signatures include per-section lexicon
   digests so editing an entry re-renders only the sections that use it.
+
+- `lecturer/figures.py` writes a book's pictures to `<work dir>/figures/`,
+  with `figures.toml` listing where each appears, leaving out sections the
+  kind of text skips. A person who can see it, or a model, writes what the
+  listener should hear (`script`), drops a recording beside the picture, or
+  sets `leave_out`. Entries are only ever added. A picture that only divides
+  the text is flagged `scene_break`, suggested by code (a line's shape, or
+  the same picture repeating alone between paragraphs) and open to
+  correction; `settle_figures` turns it into an ordinary break before any
+  later phase sees it. Nothing speaks the other answers yet.
 
 - `texts/` — source monographs (gitignored; copyrighted material).
 

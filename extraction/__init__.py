@@ -6,6 +6,7 @@ from pathlib import Path
 from extraction.base import (
     Extraction,
     Extractor,
+    Figure,
     Footnote,
     Marked,
     Metadata,
@@ -21,6 +22,7 @@ from extraction.pdf import read_metadata as _pdf_metadata
 __all__ = [
     "Extraction",
     "Extractor",
+    "Figure",
     "Footnote",
     "Marked",
     "Metadata",

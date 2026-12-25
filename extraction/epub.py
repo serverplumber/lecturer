@@ -10,8 +10,12 @@ reciprocal-link reading (:func:`_pull_href_footnotes`) for notes cross-linked
 by nothing but a plain ``<a id=.. href=..>`` pair on each side.
 """
 
+import hashlib
+import posixpath
 import zipfile
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 from xml.etree import ElementTree
@@ -22,6 +26,7 @@ from extraction.base import (
     BIBLIOGRAPHY_TITLE,
     BibliographyEntry,
     Extraction,
+    Figure,
     Footnote,
     Marked,
     Metadata,
@@ -44,6 +49,8 @@ _DC_NS = {"dc": "http://purl.org/dc/elements/1.1/"}
 _NOTE_TYPES = frozenset({"footnote", "endnote", "rearnote", "doc-footnote", "doc-endnote"})
 _NOTEREF_TYPES = frozenset({"noteref", "doc-noteref"})
 _BLOCK_TAGS = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "div"]
+_PICTURE_TAGS = ("img", "svg")
+_UNIT_TAGS = [*_BLOCK_TAGS, *_PICTURE_TAGS, "hr"]
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _MAX_TITLE_LENGTH = 60
 
@@ -55,32 +62,76 @@ class EpubExtractor:
             soups = [BeautifulSoup(archive.read(path), "html.parser") for path in paths]
             leaves = _nav_leaves(archive)
             openings = find_gaps(archive, paths, soups)
-        footnotes: list[Footnote] = []
-        for soup in soups:
-            footnotes.extend(_pull_footnotes(soup))
-            _mark_noterefs(soup)
-        if not footnotes:
-            footnotes = pull_endnotes(soups)
-        if not footnotes:
-            footnotes = _pull_href_footnotes(paths, soups)
-        gaps = {id(tag) for tag in openings}
-        breaks: list[SceneBreak] = []
-        if not leaves:
+            footnotes: list[Footnote] = []
+            for soup in soups:
+                footnotes.extend(_pull_footnotes(soup))
+                _mark_noterefs(soup)
+            if not footnotes:
+                footnotes = pull_endnotes(soups)
+            if not footnotes:
+                footnotes = _pull_href_footnotes(paths, soups)
+            marks = _Marks(archive, gaps={id(tag) for tag in openings})
+            if leaves:
+                return Extraction(sections=_split_sections(paths, soups, leaves, footnotes, marks))
             bibliography = []
             for soup in soups:
                 entries, _ = _pull_bibliography(soup)
                 bibliography.extend(entries)
-            text = "\n\n".join(
-                part for soup in soups if (part := _running_text(soup, breaks, gaps))
-            )
+            texts = (_blocks_text(marks.blocks(*file)) for file in zip(paths, soups, strict=True))
+            text = "\n\n".join(part for part in texts if part)
             section = Section(
                 title="Full text",
                 text=text,
-                marked=[*footnotes, *breaks],
+                marked=[*footnotes, *marks.found],
                 bibliography=bibliography,
             )
             return Extraction(sections=[section])
-        return Extraction(sections=_split_sections(paths, soups, leaves, footnotes, breaks, gaps))
+
+
+@dataclass
+class _Marks:
+    """The breaks and pictures met so far, and what is needed to know one."""
+
+    archive: zipfile.ZipFile
+    gaps: set[int]  # the id() of each tag a gap comes before
+    breaks: list[SceneBreak] = field(default_factory=list)
+    figures: dict[str, Figure] = field(default_factory=dict)
+
+    @property
+    def found(self) -> list[Marked]:
+        return [*self.breaks, *self.figures.values()]
+
+    def blocks(self, path: str, soup: BeautifulSoup) -> list[tuple[Tag, str]]:
+        """One file's paragraphs, with a marker at each break and picture."""
+        marked = []
+        for tag, text in _top_level_blocks(soup, lambda picture: self._picture(path, picture)):
+            if not text or is_ornament(text):
+                marked.append((tag, mark_break(text, self.breaks)))
+                continue
+            if id(tag) in self.gaps:
+                marked.append((tag, mark_break("", self.breaks)))
+            marked.append((tag, text))
+        return marked
+
+    def _picture(self, path: str, tag: Tag) -> str:
+        """The marker for an ``<img>`` or ``<svg>``, or nothing if it has no file."""
+        holder = tag.find("image") if tag.name == "svg" else tag
+        if holder is None:
+            # Drawn in the page itself. The parser lowercases attributes, and
+            # SVG's own are case-sensitive.
+            image, suffix = str(tag).replace("viewbox=", "viewBox=").encode(), ".svg"
+        else:
+            source = next((v for k in ("src", "xlink:href", "href") if (v := _attr(holder, k))), "")
+            name = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(source)))
+            try:
+                image, suffix = self.archive.read(name), PurePosixPath(name).suffix.lower()
+            except KeyError:
+                return ""
+        ref = hashlib.sha256(image).hexdigest()[:8]
+        if ref not in self.figures:
+            alt = " ".join(_attr(tag, "alt").split())
+            self.figures[ref] = Figure(ref, "", image, suffix, alt)
+        return self.figures[ref].marker
 
 
 def _opf_path(archive: zipfile.ZipFile) -> str:
@@ -443,30 +494,7 @@ def _pull_href_footnotes(paths: list[str], soups: list[BeautifulSoup]) -> list[F
     return footnotes
 
 
-def _running_text(soup: BeautifulSoup, breaks: list[SceneBreak], gaps: set[int]) -> str:
-    """Flatten a chapter to plain text, one blank line between blocks."""
-    return _blocks_text(_mark_breaks(_top_level_blocks(soup), breaks, gaps))
-
-
-def _mark_breaks(
-    blocks: list[tuple[Tag, str]], breaks: list[SceneBreak], gaps: set[int]
-) -> list[tuple[Tag, str]]:
-    """Put a marker at each ornament, drawn rule or gap, entered in ``breaks``.
-
-    ``gaps`` holds the ``id()`` of each tag a gap comes before.
-    """
-    marked = []
-    for tag, text in blocks:
-        if not text or is_ornament(text):
-            marked.append((tag, mark_break(text, breaks)))
-            continue
-        if id(tag) in gaps:
-            marked.append((tag, mark_break("", breaks)))
-        marked.append((tag, text))
-    return marked
-
-
-def _top_level_blocks(container: Tag) -> list[tuple[Tag, str]]:
+def _top_level_blocks(container: Tag, picture: Callable[[Tag], str]) -> list[tuple[Tag, str]]:
     """The document's own paragraph-level units: (owning tag, text) pairs, in order.
 
     Some conversions wrap every paragraph in its own ``<div class="...">``
@@ -485,7 +513,8 @@ def _top_level_blocks(container: Tag) -> list[tuple[Tag, str]]:
     merging everything into one blob (losing paragraph structure) or
     silently dropping the outer tag's own text (losing content).
 
-    A drawn rule (``<hr>``) is a unit too, the only kind with no text.
+    A drawn rule (``<hr>``) is a unit too, the only kind with no text. A
+    picture is part of the text it sits in, as whatever ``picture`` returns.
     """
     units: list[tuple[Tag, str]] = []
     buffer: list[str] = []
@@ -518,6 +547,12 @@ def _top_level_blocks(container: Tag) -> list[tuple[Tag, str]]:
                 elif child.name == "hr":
                     flush(owner)
                     units.append((child, ""))
+                elif child.name in _PICTURE_TAGS:
+                    marker = picture(child)
+                    if owner is not container:
+                        buffer.append(marker)
+                    elif marker:
+                        units.append((child, marker))
                 else:
                     walk(child, owner)
             else:
@@ -556,7 +591,7 @@ def _find_leaf_block(
     holder = target if target.name in _BLOCK_TAGS else target.find_parent(_BLOCK_TAGS)
     if holder is None:
         return None
-    order = {id(tag): i for i, tag in enumerate(soup.find_all([*_BLOCK_TAGS, "hr"]))}
+    order = {id(tag): i for i, tag in enumerate(soup.find_all(_UNIT_TAGS))}
     holder_order = order[id(holder)]
     for i, (owner, _) in enumerate(blocks):
         if order[id(owner)] >= holder_order:
@@ -569,8 +604,7 @@ def _split_sections(
     soups: list[BeautifulSoup],
     leaves: list[tuple[str, str, str | None]],
     footnotes: list[Footnote],
-    breaks: list[SceneBreak],
-    gaps: set[int],
+    marks: _Marks,
 ) -> list[Section]:
     """Divide a book's chapter files into sections along its own navigation tree.
 
@@ -585,8 +619,8 @@ def _split_sections(
     actually carries their ``[^ref]`` marker, since one notes-chapter's
     entries (the endnotes fallback) land across several leaf sections, keyed
     by which chapter's body the marker itself ended up in — not by which
-    leaf the note text was pulled from. Breaks are entered in ``breaks`` as
-    they are met, and attach the same way.
+    leaf the note text was pulled from. Breaks and pictures are entered in
+    ``marks`` as they are met, and attach the same way.
     """
     by_path: dict[str, list[tuple[int, str | None]]] = {}
     for index, (_, path, fragment) in enumerate(leaves):
@@ -600,7 +634,7 @@ def _split_sections(
 
     for path, soup in zip(paths, soups, strict=True):
         entries, heading_id = _pull_bibliography(soup)
-        blocks = _mark_breaks(_top_level_blocks(soup), breaks, gaps)
+        blocks = marks.blocks(path, soup)
         own_leaves = by_path.get(path)
 
         if own_leaves is None:
@@ -647,9 +681,9 @@ def _split_sections(
         bibliography: list[BibliographyEntry],
     ) -> None:
         body = "\n\n".join(parts)
-        marked: list[Marked] = [entry for entry in (*notes, *breaks) if entry.marker in body]
-        # A rule on its own is not a section.
-        if put_back(body, breaks) or bibliography:
+        marked: list[Marked] = [entry for entry in (*notes, *marks.found) if entry.marker in body]
+        # A rule or a picture on its own, such as the cover, is not a section.
+        if put_back(body, marks.found) or bibliography:
             sections.append(
                 Section(title=title, text=body, marked=marked, bibliography=bibliography)
             )

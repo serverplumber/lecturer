@@ -11,6 +11,7 @@ from pathlib import Path
 
 from extraction import Extraction, UnsupportedFormatError, extract, read_metadata
 from kinds import Job, TextType, billed_variant, load_type, variant_named
+from lecturer.figures import FIGURES, FiguresError, settle_figures
 from lecturer.io import (
     ScriptError,
     read_redactions,
@@ -66,14 +67,25 @@ def _extract_phase(app, directory: Path, document: Path | None) -> Extraction | 
         app.log.error(f"{error}; nothing extracted")
         app.exit_code = 1
         return None
+    try:
+        extraction, figures = settle_figures(extraction, directory, load_type(directory).skip)
+    except FiguresError as error:
+        app.log.error(str(error))
+        app.exit_code = 1
+        return None
     sections_dir = write_sections(extraction, directory)
     notes = sum(len(section.footnotes) for section in extraction.sections)
-    breaks = sum(len(section.breaks) for section in extraction.sections)
+    breaks = sum(s.text.count(entry.marker) for s in extraction.sections for entry in s.breaks)
     marks = f", {breaks} scene breaks" if breaks else ""
     app.log.info(
         f"extracted {len(extraction.sections)} sections ({notes} footnotes{marks}) "
         f"into {sections_dir}"
     )
+    if figures.total:
+        app.log.info(
+            f"{figures.total} picture(s) in {directory / FIGURES}: {figures.breaks} taken as "
+            f"scene breaks, {figures.waiting} still without a script or recording"
+        )
     return extraction
 
 

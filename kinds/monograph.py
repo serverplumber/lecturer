@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from extraction import Extraction, SceneBreak
+from extraction import Extraction, Figure, SceneBreak
 from kinds.base import Review, Variant
 from redaction import (
     BARE_AUTHORS,
@@ -95,8 +95,9 @@ class MonographJob:
     ) -> None:
         self.variant = variant
         self.tagger = tagger
-        # An ornament in a monograph is only an ornament.
-        self._extraction = extraction.putting_back(SceneBreak)
+        # An ornament in a monograph is only an ornament, and nothing speaks
+        # a picture yet.
+        self._extraction = extraction.putting_back(SceneBreak, Figure)
         self._directory = directory
         self._elocution_dir = elocution_dir
         self._log = log
