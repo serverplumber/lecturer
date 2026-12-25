@@ -1,7 +1,8 @@
 from cement import Controller
 
+from kinds import load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT, _SECTIONS_ARGUMENT, _VARIANT_ARGUMENT
-from lecturer.phases import _apparatus_skip, _ensure_redactions, _publish_phase, _recite_phase
+from lecturer.phases import _ensure_redactions, _publish_phase, _recite_phase, _section_skip
 from lecturer.workdir import _existing_workdir
 
 
@@ -25,7 +26,7 @@ class Publish(Controller):
         if script is None:
             return
         variant = self.app.pargs.variant
-        skip = _apparatus_skip(self.app.pargs.sections)
+        skip = _section_skip(load_type(directory), self.app.pargs.sections)
         if not any((directory / "audio" / variant).glob("*.wav")):
             self.app.log.info(f"no {variant} audio yet; reciting first (default voice)")
             _recite_phase(self.app, directory, script, variant, skip=skip)

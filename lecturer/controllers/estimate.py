@@ -1,9 +1,10 @@
 from cement import Controller
 
+from kinds import billed_variant, load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT, _PROVIDER_ARGUMENTS
 from lecturer.phases import _extract_phase, _provider
 from lecturer.workdir import _existing_workdir
-from redaction import DEFAULT_MODELS, ProviderError, estimate_gloss_cost, render_estimate
+from redaction import DEFAULT_MODELS, ProviderError, render_estimate
 
 
 class EstimateGloss(Controller):
@@ -39,7 +40,6 @@ class EstimateGloss(Controller):
             self.app.log.error(str(error))
             self.app.exit_code = 1
             return
-        synopsis_path = directory / "synopsis.txt"
-        synopsis = synopsis_path.read_text().strip() if synopsis_path.exists() else None
-        estimate = estimate_gloss_cost(extraction, provider, directory, synopsis)
-        print(render_estimate(estimate))
+        kind = load_type(directory)
+        job = kind.job(extraction, directory, billed_variant(kind), llm=provider)
+        print(render_estimate(job.estimate()))

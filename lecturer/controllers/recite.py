@@ -1,7 +1,8 @@
 from cement import Controller
 
+from kinds import load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT, _SECTIONS_ARGUMENT, _VARIANT_ARGUMENT
-from lecturer.phases import _apparatus_skip, _ensure_redactions, _recite_phase
+from lecturer.phases import _ensure_redactions, _recite_phase, _section_skip
 from lecturer.workdir import _existing_workdir
 
 
@@ -54,7 +55,7 @@ class Recite(Controller):
             directory,
             script,
             self.app.pargs.variant,
-            skip=_apparatus_skip(self.app.pargs.sections),
+            skip=_section_skip(load_type(directory), self.app.pargs.sections),
             voice=self.app.pargs.voice,
             speed=self.app.pargs.speed,
         )

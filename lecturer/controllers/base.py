@@ -2,9 +2,10 @@ from pathlib import Path
 
 from cement import Controller
 
+from kinds import load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT
 from lecturer.phases import (
-    _apparatus_skip,
+    _elocution_dir,
     _extract_phase,
     _publish_phase,
     _recite_phase,
@@ -49,6 +50,15 @@ class Base(Controller):
         extraction = _extract_phase(self.app, directory, None)
         if extraction is None:
             return
-        script = _redact_phase(self.app, directory, extraction, weaver=None, interpreter=None)
-        _recite_phase(self.app, directory, script, "book", skip=_apparatus_skip(None))
-        _publish_phase(self.app, directory, script, "book", skip=_apparatus_skip(None))
+        kind = load_type(directory)
+        job = kind.job(
+            extraction,
+            directory,
+            kind.default,
+            elocution_dir=_elocution_dir(self.app),
+            log=self.app.log.info,
+        )
+        script = _redact_phase(self.app, directory, job)
+        variant = kind.default.name
+        _recite_phase(self.app, directory, script, variant, skip=kind.skip)
+        _publish_phase(self.app, directory, script, variant, skip=kind.skip)

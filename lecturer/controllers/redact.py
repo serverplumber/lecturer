@@ -2,23 +2,18 @@ import sys
 
 from cement import Controller
 
+from kinds import Job, billed_variant, load_type, variant_named
 from lecturer.arguments import _OUTPUT_ARGUMENT, _PROVIDER_ARGUMENTS
-from lecturer.phases import _extract_phase, _provider, _redact_phase
+from lecturer.phases import _elocution_dir, _extract_phase, _provider, _redact_phase
 from lecturer.workdir import _existing_workdir
 from redaction import (
     DEFAULT_MODELS,
     TAGGING_MODELS,
-    FootnoteWeaver,
-    Glossator,
+    Provider,
     ProviderError,
-    Script,
-    TongueInterpreter,
     check_budget,
-    ensure_synopsis,
-    estimate_gloss_cost,
     render_estimate,
 )
-from redaction.mend import SeamMender
 
 
 class Redact(Controller):
@@ -92,71 +87,55 @@ class Redact(Controller):
         extraction = _extract_phase(self.app, directory, None)
         if extraction is None:
             return
-        weaver = None
-        interpreter = None
+        kind = load_type(directory)
+        variant = kind.default
         if self.app.pargs.verbatim_notes:
-            weaver = FootnoteWeaver()
+            variant = variant_named(kind, "verbatim")
+        if self.app.pargs.llm:
+            variant = billed_variant(kind)
         try:
-            if self.app.pargs.llm:
-                provider = _provider(self.app, DEFAULT_MODELS)
-                synopsis_path = directory / "synopsis.txt"
-                synopsis = synopsis_path.read_text().strip() if synopsis_path.exists() else None
-                glossator = Glossator(
-                    provider=provider,
-                    cache_path=directory / "gloss_cache.json",
-                    synopsis=synopsis,
-                    log=self.app.log.info,
-                    rejects_path=directory / "gloss_rejects.json",
-                )
-                script = SeamMender().redact(Script.from_extraction(extraction))
-                stale = glossator.stale_cache_entries(script)
-                if stale:
-                    self.app.log.warning(
-                        f"{stale} of {glossator.cache_size} cached gloss(es) in "
-                        f"gloss_cache.json don't match any paragraph under {provider.label} "
-                        "— most likely glossed under a different model family or prompt; those "
-                        "paragraphs will be re-sent and re-billed this run"
-                    )
-                if self.app.pargs.provider == "anthropic":
-                    estimate = estimate_gloss_cost(extraction, provider, directory, synopsis)
-                    print(render_estimate(estimate))
-                    proceed = self._confirm_spend(estimate)
-                else:
-                    # count_tokens (and so estimate_gloss_cost) is Anthropic-only — no
-                    # identically-named free endpoint exists for OpenAI/local models.
-                    # The gate still runs, just without a priced estimate to gate on;
-                    # --budget can't be honoured here, so it errors out rather than
-                    # silently not applying.
-                    if self.app.pargs.budget is not None:
-                        self.app.log.error(
-                            "--budget needs --provider anthropic — there's no free "
-                            f"token-counting endpoint for {provider.label} to check a "
-                            "ceiling against."
-                        )
-                        self.app.exit_code = 1
-                        return
-                    remaining = len(glossator.pending_paragraphs(script))
-                    proceed = self._confirm_unpriced_spend(remaining, synopsis is None, provider)
-                if not proceed:
+            llm = _provider(self.app, DEFAULT_MODELS) if variant.billed else None
+            job = kind.job(
+                extraction,
+                directory,
+                variant,
+                llm=llm,
+                tagger=_provider(self.app, TAGGING_MODELS) if self.app.pargs.interpret else None,
+                elocution_dir=_elocution_dir(self.app),
+                log=self.app.log.info,
+            )
+            if llm is not None:
+                if not self._confirm(job, llm):
                     self.app.exit_code = 1
                     return
-                if synopsis is None:
-                    synopsis = ensure_synopsis(
-                        extraction, provider, synopsis_path, log=self.app.log.info
-                    )
-                    glossator.use_synopsis(synopsis)
-                weaver = glossator
-            if self.app.pargs.interpret:
-                interpreter = TongueInterpreter(
-                    provider=_provider(self.app, TAGGING_MODELS),
-                    cache_path=directory / "tongue_cache.json",
-                    log=self.app.log.info,
-                )
+                job.prepare()
         except ProviderError as error:
             self.app.log.error(str(error))
             self.app.exit_code = 1
             return
-        _redact_phase(self.app, directory, extraction, weaver=weaver, interpreter=interpreter)
+        _redact_phase(self.app, directory, job)
+
+    def _confirm(self, job: Job, llm: Provider) -> bool:
+        """Say what a billed job would cost, and ask."""
+        if stale := job.stale():
+            self.app.log.warning(stale)
+        if self.app.pargs.provider == "anthropic":
+            estimate = job.estimate()
+            print(render_estimate(estimate))
+            return self._confirm_spend(estimate)
+        # count_tokens (and so the estimate) is Anthropic-only — no
+        # identically-named free endpoint exists for OpenAI/local models.
+        # The gate still runs, just without a priced estimate to gate on;
+        # --budget can't be honoured here, so it errors out rather than
+        # silently not applying.
+        if self.app.pargs.budget is not None:
+            self.app.log.error(
+                "--budget needs --provider anthropic — there's no free "
+                f"token-counting endpoint for {llm.label} to check a "
+                "ceiling against."
+            )
+            return False
+        return self._confirm_unpriced_spend(job.pending(), llm)
 
     def _confirm_spend(self, estimate) -> bool:
         """Gate before any billed --llm call.
@@ -178,26 +157,18 @@ class Redact(Controller):
                 return False
         return self._ask_to_proceed()
 
-    def _confirm_unpriced_spend(
-        self, remaining_paragraphs: int, needs_synopsis: bool, provider
-    ) -> bool:
+    def _confirm_unpriced_spend(self, steps: list[str], provider: Provider) -> bool:
         """Same gate as ``_confirm_spend``, for a provider with no priced estimate.
 
-        Only reached for a non-Anthropic provider, where ``estimate_gloss_cost``
-        can't run at all (no free ``count_tokens``-equivalent) — see the
-        ``--provider`` branch in ``_default``. ``--budget`` is refused before this
-        is ever called, so there's nothing left to check here beyond the human.
+        Only reached for a non-Anthropic provider, where the estimate can't
+        run at all (no free ``count_tokens``-equivalent) — see ``_confirm``.
+        ``--budget`` is refused before this is ever called, so there's nothing
+        left to check here beyond the human.
         """
-        if not remaining_paragraphs and not needs_synopsis:
+        if not steps:
             return True
-        parts = []
-        if needs_synopsis:
-            parts.append("draft this book's synopsis.txt with one real billed call")
-        if remaining_paragraphs:
-            word = "paragraph" if remaining_paragraphs == 1 else "paragraphs"
-            parts.append(f"gloss {remaining_paragraphs} remaining {word}")
         print(
-            f"This run will {' and '.join(parts)} on {provider.label}. No free "
+            f"This run will {' and '.join(steps)} on {provider.label}. No free "
             "token-counting endpoint exists for this provider, so the cost can't be "
             "estimated in advance — check gloss_usage.jsonl after the run for what it "
             "actually cost."

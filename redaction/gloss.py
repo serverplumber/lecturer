@@ -318,7 +318,7 @@ class Glossator:
         context, key)`` — the one walk shared by ``pending_paragraphs`` and
         ``stale_cache_entries`` so the two can't drift apart. ``script`` is
         expected to have already been through ``SeamMender``, matching where
-        the glossator sits in ``redact()``'s layer order.
+        the glossator sits in the monograph's layer order.
         """
         for section_index, section in enumerate(script.sections):
             notes = {note.ref: note for note in section.footnotes}

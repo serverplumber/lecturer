@@ -47,6 +47,17 @@ something unverifiable, that's the thing to push back on.
   class and `main()`). No behaviour changed in the split — every function
   kept its body, only import lines and file boundaries moved.
 
+- `kinds/` — what each kind of text does differently, behind one interface;
+  the verbs call it and never branch on the kind. `base.py` holds the
+  interface: a `TextType` (its variants, which sections go unspoken, the
+  published comment tag) sets up a `Job` for one variant of one book, and
+  the job says what it would cost before it does anything billed.
+  `monograph.py` is the only kind so far: the redactional layers and their
+  order, how `book`, `glossed` and `verbatim` treat footnotes, and what
+  goes into `review.md`. `load_type` finds a work dir's kind. Kinds never
+  import each other; what they share stays in the packages below. Fiction
+  is next: `docs/planned/fiction.md`.
+
 - `extraction/` — strategy-pattern extractors (epub, pdf) producing
   `Section`s of running text with `[^ref]`-anchored footnotes. `pdf.py`'s
   `ref` is `p{page}-n{number}` — `page` reads the PDF's own embedded page
@@ -184,15 +195,15 @@ something unverifiable, that's the thing to push back on.
 
 - `redaction/` — redactional layers (`Redactor`s, applied in order)
   reworking the extraction into a `Script` of `Utterance`s tagged with a
-  delivery `Manner`, ready for the TTS. Named for redaction criticism.
-  Current layers, in order: `SeamMender` (joins paragraphs torn by page
-  breaks), a footnote weaver, `Elocutor` (speaks inline citation
-  abbreviations aloud instead of leaving them for the TTS to mangle — "1
-  Cor 2:10" → "First Corinthians two, ten"; a list of `System`s in
-  `redaction/elocution/`, one file per abbreviation scheme, each tried in
-  turn — see below), `LanguageTagger` (splits utterances at writing-system
-  boundaries and tags them, e.g. `lang=grc`; Latin-alphabet language
-  switches are left for `TongueInterpreter`), optionally
+  delivery `Manner`, ready for the TTS. Named for redaction criticism. The
+  monograph's layers, in order (`kinds/monograph.py`): `SeamMender` (joins
+  paragraphs torn by page breaks), a footnote weaver, `Elocutor` (speaks
+  inline citation abbreviations aloud instead of leaving them for the TTS
+  to mangle — "1 Cor 2:10" → "First Corinthians two, ten"; a list of
+  `System`s in `redaction/elocution/`, one file per abbreviation scheme,
+  each tried in turn — see below), `LanguageTagger` (splits utterances at
+  writing-system boundaries and tags them, e.g. `lang=grc`; Latin-alphabet
+  language switches are left for `TongueInterpreter`), optionally
   `TongueInterpreter` (`--interpret`: LLM-tags Latin-alphabet switches
   maximally — loanwords, Latin phrases, transliterated Greek, source-form
   names; cheap model by default, `tongue_cache.json` in the work dir), and
@@ -214,18 +225,17 @@ something unverifiable, that's the thing to push back on.
   OpenAI-compatible server (Ollama etc.; `--effort high` for gpt-oss). A
   faithfulness guard requires the returned body prose to reproduce the
   paragraph verbatim and in full, letter for letter with whitespace ignored
-  entirely (a listener only
-  hears word boundaries, and every reject traced to whitespace was the
-  model repairing a space lost at a note anchor); guarded or failed
-  paragraphs fall back to the verbatim weave. `AnthropicProvider` sends
-  `thinking={"type": "adaptive"}` optimistically and, on the specific
-  `BadRequestError` a model without adaptive-thinking support raises (Haiku
-  4.5 among them — the default for every cheap-tier call: `draft-lexicon`,
-  `TongueInterpreter`, `draft-classical`), disables it and retries once,
-  then stays off for that provider instance — found for real running
-  `draft-classical` against `temple_gates`; a hardcoded model list was
-  rejected in favour of this since it would only go stale as new models
-  ship.
+  entirely (a listener only hears word boundaries, and every reject traced
+  to whitespace was the model repairing a space lost at a note anchor);
+  guarded or failed paragraphs fall back to the verbatim weave.
+  `AnthropicProvider` sends `thinking={"type": "adaptive"}` optimistically
+  and, on the specific `BadRequestError` a model without adaptive-thinking
+  support raises (Haiku 4.5 among them — the default for every cheap-tier
+  call: `draft-lexicon`, `TongueInterpreter`, `draft-classical`), disables
+  it and retries once, then stays off for that provider instance — found
+  for real running `draft-classical` against `temple_gates`; a hardcoded
+  model list was rejected in favour of this since it would only go stale as
+  new models ship.
 
 - **Citation dictation**, in `redaction/elocution/` — inline scholarly
   citations ("1 Cor 10:2–4", "Or. 32.9.6–10") are author's-own-prose, not
@@ -313,13 +323,14 @@ something unverifiable, that's the thing to push back on.
       names, each verified against a real citation rather than transcribed
       from any handbook, and feeds `default_systems()` via
       `bare_authors_system()` — universal, like every other closed system.
-      `redact()`'s `_bare_author_systems` still runs `sniff_style` →
-      `parse_bibliography` → `pair_sigla` per document, but now only as the
-      supplementary layer for whatever a _specific_ book's own bibliography
-      confirms beyond this closed list, excluding names already in
-      `BARE_AUTHORS` so the two layers don't double up. Re-verified against
-      `temple_gates` after the split: 10 more lines changed, every one a
-      genuine new Livy conversion, Cassius Dio's untouched.
+      `kinds/monograph.py`'s `_bare_author_systems` still runs
+      `sniff_style` → `parse_bibliography` → `pair_sigla` per document, but
+      now only as the supplementary layer for whatever a _specific_ book's
+      own bibliography confirms beyond this closed list, excluding names
+      already in `BARE_AUTHORS` so the two layers don't double up.
+      Re-verified against `temple_gates` after the split: 10 more lines
+      changed, every one a genuine new Livy conversion, Cassius Dio's
+      untouched.
     - `biblical.py` — the SBL Handbook's book sigla: closed, universal,
       hardcoded, no draft
       needed.
@@ -588,14 +599,14 @@ something unverifiable, that's the thing to push back on.
       foreclose a later run's chance for the model to succeed on retry,
       which is exactly the property that makes the 33-remaining count
       _honest_ in the first place (`estimate-gloss` already correctly
-      predicts a retry will re-bill these). `write_review` takes both
-      `near_misses` and `reverted` now and writes them as two `##` sections
-      in one file rather than two files, since both are the same "look
-      here" posture. Persisted on a crash too, not just success — a
-      `ProviderError` mid-run unwinds past `redact()` entirely before
-      `near_misses` even exists (Elocutor runs after weaving), but a
+      predicts a retry will re-bill these). `kinds/monograph.py`'s
+      `_review` takes both `near_misses` and `reverted` and renders them as
+      two `##` sections in one file rather than two files, since both are
+      the same "look here" posture. Persisted on a crash too, not just
+      success — a `ProviderError` mid-run unwinds past `redact()` entirely
+      before `near_misses` even exists (Elocutor runs after weaving), but a
       Glossator's own `.reverted` list survives the exception unwind
-      exactly like its usage counters do (see the `_persist_gloss_usage`
+      exactly like its usage counters do (see the `_persist_usage`
       note below), so `_redact_phase`'s `except ProviderError` branch
       writes `review.md` with `near_misses=[]` and whatever the Glossator
       collected before the crash, rather than losing it. Verified with a
@@ -947,7 +958,7 @@ records the real run that forced it.
       re-billed) were simply never recorded in `gloss_usage.jsonl`,
       silently shrinking the sample a later `estimate-gloss` extrapolates
       from. `_redact_phase` extracted a
-      `_persist_gloss_usage(app, directory, weaver)` helper, called from
+      `_persist_usage(app, directory, job)` helper, called from
       both the success path and the `except ProviderError` branch — a
       Glossator's own counters survive the exception unwind (the object
       itself isn't destroyed), so whatever it billed before the failure is

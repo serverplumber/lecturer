@@ -7,8 +7,9 @@ import re
 from pathlib import Path
 
 from extraction import Extraction
+from kinds import Review
 from lecturer.workdir import section_stem
-from redaction import Manner, NearMiss, RevertedParagraph, Script, ScriptSection, Utterance
+from redaction import Manner, Script, ScriptSection, Utterance
 
 _TAG = re.compile(r"^\[(\w+)(?: lang=([\w-]+))?\]$")
 
@@ -51,67 +52,19 @@ def write_redactions(script: Script, directory: Path, variant: str) -> Path:
     return redactions_dir
 
 
-def write_review(
-    near_misses: list[NearMiss],
-    reverted: list[RevertedParagraph],
-    directory: Path,
-    variant: str,
-) -> Path | None:
-    """Write ``redactions/<variant>/review.md``: two independent "look here" lists.
+def write_review(review: Review, directory: Path, variant: str) -> Path:
+    """Write ``redactions/<variant>/review.md``, the "look here" list.
 
-    Citations Elocutor couldn't convert, and paragraphs the glossator
-    reverted to verbatim weaving — each its own section, neither a
-    diagnosis. A near-miss is a known siglum sitting next to something
-    locator-shaped the grammar didn't accept; a reverted paragraph is one
-    whose model response either wasn't usable or didn't reproduce the
-    source verbatim, so it fell back to the deterministic weave instead —
-    and isn't cached, so a later ``redact --llm`` run will bill it again.
-    Either way, enough context is given for a human to act by hand, not a
-    guess at the underlying cause. Named ``.md``, not ``.txt``, so
-    ``read_redactions``'s glob never mistakes it for a section. Always
-    overwritten, even to "nothing to review" — never deleted, so a run
-    invoked with a narrower ``systems`` set (or one that errors early)
-    can't make an existing review vanish out from under someone reading it.
+    What belongs in it is the kind of text's own business. Named ``.md``, not
+    ``.txt``, so ``read_redactions``'s glob never mistakes it for a section.
+    Always overwritten, even to "nothing to review" — never deleted, so a run
+    that errors early can't make an existing review vanish out from under
+    someone reading it. The directory may not exist yet: a first run can fail
+    before anything has been redacted.
     """
     review_path = directory / "redactions" / variant / "review.md"
-    if not near_misses and not reverted:
-        review_path.write_text(
-            f"# Review — {variant}\n\n"
-            "Nothing to review — every citation-shaped span converted, and every "
-            "paragraph sent to the model was glossed successfully.\n"
-        )
-        return None
-    lines = [f"# Review — {variant}\n"]
-    if near_misses:
-        lines.append(f"## {len(near_misses)} citation-shaped span(s) Elocutor didn't convert\n")
-        lines.append(
-            "Not a diagnosis: a known siglum sits next to something locator-ish (a "
-            "missing space, OCR noise, a shape the system doesn't cover...) that the "
-            "grammar didn't accept. Check the context below and fix by hand if it's "
-            "worth it.\n"
-        )
-        for miss in near_misses:
-            lines.append(
-                f'- **{miss.section}**, {miss.location} — `[{miss.system}]` "{miss.siglum}"'
-            )
-            lines.append(f"  > {miss.context}")
-        lines.append("")
-    if reverted:
-        lines.append(f"## {len(reverted)} paragraph(s) reverted to verbatim weaving\n")
-        lines.append(
-            "Not cached, so a later `redact --llm` run retries (and re-bills) each of "
-            "these — worth glossing by hand instead if one keeps failing. Not a "
-            "diagnosis: the reason names what went wrong mechanically, not why. A "
-            "response the faithfulness guard rejected is kept, every attempt, in the "
-            "work dir's `gloss_rejects.json`, next to the paragraph it was checked "
-            "against.\n"
-        )
-        for paragraph in reverted:
-            refs = ", ".join(f"[^{ref}]" for ref in paragraph.refs)
-            lines.append(f"- **{paragraph.section_title}**, {refs} — {paragraph.reason}")
-            lines.append(f"  > {paragraph.context}")
-        lines.append("")
-    review_path.write_text("\n".join(lines) + "\n")
+    review_path.parent.mkdir(parents=True, exist_ok=True)
+    review_path.write_text(review.text)
     return review_path
 
 

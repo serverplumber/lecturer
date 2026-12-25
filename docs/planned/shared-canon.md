@@ -28,7 +28,7 @@ corpora already sniffed give three different answers (temple_gates: typeset
 em dash "———."; Couliano's _Tree of Gnosis_: double hyphen "--,";
 Couliano's _Eros and Magic_: single hyphen "-."), and none of it is
 persisted anywhere today — `sniff_style` recomputes it fresh, in memory, on
-every call, from two independent call sites (`redaction/__init__.py`'s
+every call, from two independent call sites (`kinds/monograph.py`'s
 `_bare_author_systems`, `draft.py`'s `_bibliography`), per
 `docs/elocution.md:186,274`'s own note that even a single per-document
 `DocStyle` object hasn't been built yet, let alone anything cross-document.

@@ -22,24 +22,7 @@ from recitation.kokoro import KokoroReciter
 from recitation.lexicon import Lexicon, draft
 from redaction import Manner, Script, Utterance
 
-__all__ = ["APPARATUS", "KokoroReciter", "Lexicon", "Reciter", "draft", "publish", "recite"]
-
-# Embedded in every published file's comment tag: metadata is otherwise a
-# dry list of facts about someone else's book, so this is the one field
-# that's fair to spend on the software that made the file, not the book.
-_ADVERTISEMENT = (
-    "Made with Lecturer (https://github.com/serverplumber/lecturer), an open-source "
-    "pipeline that turns monographs into audiobooks read in the author's own voice."
-)
-
-# Sections that are scholarly apparatus, not lecture: nobody wants ninety
-# minutes of impeccably pronounced bibliography. The CLI skips titles
-# matching this by default; --sections overrides.
-APPARATUS = re.compile(
-    r"front matter|bibliograph|index|contents|acknowledg|abbreviation|"
-    r"list of (figures|tables|illustrations|maps)|copyright|^notes?$",
-    re.IGNORECASE,
-)
+__all__ = ["KokoroReciter", "Lexicon", "Reciter", "draft", "publish", "recite"]
 
 # Breathing room between utterances, in seconds: a paragraph break gets a
 # proper pause, the pivot into or out of an aside a shorter one.
@@ -151,6 +134,7 @@ def publish(
     skip: Callable[[str], bool] = lambda title: False,
     variant: str = "book",
     metadata: Metadata | None = None,
+    comment: str = "",
 ) -> Path | None:
     """Bind the recited sections: WAVs become Opus, plus an M3U playlist.
 
@@ -162,6 +146,7 @@ def publish(
     from :func:`extraction.read_metadata`) is embedded as tags in both the
     Opus files and the ``.m4b``; a re-run that only touches metadata leaves
     already-published files untouched, same as any other WAV-mtime gate.
+    ``comment`` goes into the comment tag of both.
     Returns the playlist path, or ``None`` if nothing was published.
     """
     audio_dir = directory / "audio" / variant
@@ -176,7 +161,7 @@ def publish(
             continue
         opus = wav.with_suffix(".opus")
         if not opus.exists() or opus.stat().st_mtime < wav.stat().st_mtime:
-            _convert(wav, opus, metadata, book_title, section.title, index)
+            _convert(wav, opus, metadata, book_title, section.title, index, comment)
             log(
                 f"bound '{section.title}': "
                 f"{wav.stat().st_size >> 20} MB wav -> {opus.stat().st_size >> 20} MB opus"
@@ -196,7 +181,7 @@ def publish(
         safe = title.replace(",", "‚")  # noqa: RUF001
         lines += [f"#EXTINF:{round(duration)},{safe}", wav.with_suffix(".opus").name]
     playlist.write_text("\n".join(lines) + "\n")
-    _bind_m4b(entries, audio_dir, directory, variant, log, metadata, book_title)
+    _bind_m4b(entries, audio_dir, directory, variant, log, metadata, book_title, comment)
     return playlist
 
 
@@ -208,6 +193,7 @@ def _bind_m4b(
     log: Callable[[str], None],
     metadata: Metadata | None,
     book_title: str,
+    comment: str,
 ) -> None:
     """One .m4b per variant — the universal audiobook: AAC with chapter atoms.
 
@@ -238,7 +224,7 @@ def _bind_m4b(
         tags.append(f"date={_escape_ffmetadata(year)}")
         if metadata and metadata.publisher:
             tags.append(f"copyright={_escape_ffmetadata(f'{year} {metadata.publisher}')}")
-    tags.append(f"comment={_escape_ffmetadata(_ADVERTISEMENT)}")
+    tags.append(f"comment={_escape_ffmetadata(comment)}")
     position = 0.0
     for _, duration, title in entries:
         tags += [
@@ -311,7 +297,13 @@ def _escape_ffmetadata(value: str) -> str:
 
 
 def _convert(
-    wav: Path, opus: Path, metadata: Metadata | None, book_title: str, title: str, track: int
+    wav: Path,
+    opus: Path,
+    metadata: Metadata | None,
+    book_title: str,
+    title: str,
+    track: int,
+    comment: str,
 ) -> None:
     """WAV -> Opus, tagged with this section's place in the book.
 
@@ -335,7 +327,7 @@ def _convert(
         sink.tracknumber = str(track)
         sink.genre = "Audiobook"
         sink.software = "Lecturer"
-        sink.comment = _ADVERTISEMENT
+        sink.comment = comment
         if metadata and metadata.author:
             sink.artist = metadata.author
         if metadata and metadata.year:
