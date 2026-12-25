@@ -14,6 +14,7 @@ from pathlib import Path
 from extraction import Extraction
 from redaction.base import Script
 from redaction.gloss import _SYNOPSIS_SYSTEM, _SYSTEM, Glossator, Synopsis
+from redaction.ledger import Ledger
 from redaction.mend import SeamMender
 from redaction.providers import AnthropicProvider, WovenParagraph, family_label, model_family
 from redaction.usage import load_usage
@@ -320,6 +321,12 @@ def estimate_gloss_cost(
                 f"every historical call on {provider.label} for this book was truncated "
                 "(no usable output-token sample) — output cost cannot be estimated."
             )
+    if output_basis is None and (usual := Ledger().usual_output(provider.label, "WovenParagraph")):
+        average_output, count = usual
+        output_basis = f"{count} call{'s' if count != 1 else ''} on other books"
+        output_dollars = price_tokens(
+            provider.model, output_tokens=round(average_output * remaining)
+        )
     if output_basis is None:
         caveats.append(
             f"output cost cannot be estimated yet — no prior successful {provider.label} "

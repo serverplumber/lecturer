@@ -14,9 +14,12 @@ glosses with whatever the laptop is serving.
 
 import os
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal, Protocol, TypeVar
 
 import anthropic
+import httpx
 import openai
 from anthropic.types import TextBlockParam
 from pydantic import BaseModel, ValidationError
@@ -36,6 +39,29 @@ class ProviderError(Exception):
 
 
 Schema = TypeVar("Schema", bound=BaseModel)
+
+# The most one call may write, thinking included, and so the most it can cost.
+MAX_OUTPUT_TOKENS = 24000
+
+
+@dataclass(frozen=True)
+class Call:
+    """One request to a paid API, for the log in ``ledger.py``.
+
+    ``outcome`` is "answered"; "unusable" for an answer that was billed but
+    couldn't be read; or the error, which normally costs nothing.
+    """
+
+    task: str  # the name of the schema asked for
+    label: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_creation_input_tokens: int = 0
+    cache_read_input_tokens: int = 0
+    outcome: str = "answered"
+    request_id: str | None = None
+    organization: str | None = None
 
 
 class Provider(Protocol):
@@ -116,9 +142,12 @@ class AnthropicProvider:
             listed = [
                 m for m in self._client.models.list(limit=100) if model_family(m.id) == family
             ]
-        except anthropic.APIError as error:
+        except anthropic.AnthropicError as error:
             if model == family:
-                raise ProviderError(f"can't resolve {family} to a version: {error}") from error
+                raise ProviderError(
+                    f"can't resolve {family} to a version: {error}. If this is about "
+                    "credentials, run `ant auth login` or set ANTHROPIC_API_KEY"
+                ) from error
             listed = []  # an exact ID needs no listing; only cache migration loses out
         listed.sort(key=lambda m: m.created_at, reverse=True)
         if model == family:
@@ -150,6 +179,7 @@ class AnthropicProvider:
         # record (redaction/usage.py) can disclose the gap rather than
         # silently under-reporting real spend.
         self.truncated = 0
+        self.on_call: Callable[[Call], None] = lambda call: None
         self._model = model
         self._effort = effort
         # Optimistic until proven otherwise: adaptive thinking isn't available
@@ -181,13 +211,18 @@ class AnthropicProvider:
             # the first genuine long-context glossing call this session.
             with self._client.messages.stream(
                 model=self._model,
-                max_tokens=24000,
+                max_tokens=MAX_OUTPUT_TOKENS,
                 system=prompt,
                 messages=[{"role": "user", "content": request}],
                 output_format=schema,
                 **extra,
             ) as stream:
-                response = stream.get_final_message()
+                try:
+                    response = stream.get_final_message()
+                except ValidationError:
+                    self._report_unusable(stream, schema)
+                    raise
+                self._report(schema, response.usage, "answered", stream.response.headers)
         except (TypeError, anthropic.AuthenticationError) as error:
             # The SDK raises a bare TypeError when no credential source exists.
             if isinstance(error, TypeError) and "authentication" not in str(error):
@@ -199,8 +234,10 @@ class AnthropicProvider:
             if self._thinking and "adaptive thinking is not supported" in str(error):
                 self._thinking = False
                 return self.ask(system, request, schema, context)
+            self._report_error(schema, error)
             raise ProviderError(str(error)) from error
-        except anthropic.APIError as error:
+        except anthropic.AnthropicError as error:
+            self._report_error(schema, error)
             raise ProviderError(str(error)) from error
         except ValidationError:
             # Truncated mid-JSON (max_tokens hit) — unusable, let the caller fall
@@ -214,6 +251,52 @@ class AnthropicProvider:
         self.cache_creation_input_tokens += response.usage.cache_creation_input_tokens or 0
         self.cache_read_input_tokens += response.usage.cache_read_input_tokens or 0
         return response.parsed_output
+
+    def _report(self, schema: type[BaseModel], usage, outcome: str, headers) -> None:
+        self.on_call(
+            Call(
+                task=schema.__name__,
+                label=self.label,
+                model=self.model,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cache_creation_input_tokens=usage.cache_creation_input_tokens or 0,
+                cache_read_input_tokens=usage.cache_read_input_tokens or 0,
+                outcome=outcome,
+                request_id=headers.get("request-id"),
+                organization=headers.get("anthropic-organization-id"),
+            )
+        )
+
+    def _report_unusable(self, stream, schema: type[BaseModel]) -> None:
+        """Report an answer the SDK gave up reading, which is billed all the same.
+
+        It stops before the event that says how long the answer was, so read on
+        to that. Failing it, take the most the answer could have been.
+        """
+        usage = stream.current_message_snapshot.usage
+        usage.output_tokens = MAX_OUTPUT_TOKENS
+        try:
+            for event in stream._raw_stream:
+                if event.type == "message_delta":
+                    usage.output_tokens = event.usage.output_tokens
+        except (anthropic.AnthropicError, httpx.HTTPError):
+            pass
+        self._report(schema, usage, "unusable", stream.response.headers)
+
+    def _report_error(self, schema: type[BaseModel], error: Exception) -> None:
+        response = getattr(error, "response", None)
+        headers = response.headers if response is not None else {}
+        self.on_call(
+            Call(
+                task=schema.__name__,
+                label=self.label,
+                model=self.model,
+                outcome=f"{type(error).__name__}: {str(error)[:200]}",
+                request_id=headers.get("request-id"),
+                organization=headers.get("anthropic-organization-id"),
+            )
+        )
 
     def count_input_tokens(
         self, system: str | None, request: str, schema: type[Schema], context: str | None = None
@@ -246,7 +329,7 @@ class AnthropicProvider:
                 self._thinking = False
                 return self.count_input_tokens(system, request, schema, context)
             raise ProviderError(str(error)) from error
-        except anthropic.APIError as error:
+        except anthropic.AnthropicError as error:
             raise ProviderError(str(error)) from error
         return result.input_tokens
 

@@ -2,6 +2,7 @@
 
 from lecturer.controllers.base import Base
 from lecturer.controllers.classical import DraftClassical, PromoteClassical
+from lecturer.controllers.credits import Credits
 from lecturer.controllers.estimate import EstimateGloss
 from lecturer.controllers.extract import Extract
 from lecturer.controllers.lexicon import DraftLexicon
@@ -19,6 +20,7 @@ from lecturer.controllers.redact import Redact
 # reading cement's source alone.
 HANDLERS = [
     Base,
+    Credits,
     PromoteClassical,
     DraftClassical,
     DraftLexicon,
@@ -32,6 +34,7 @@ HANDLERS = [
 __all__ = [
     "HANDLERS",
     "Base",
+    "Credits",
     "DraftClassical",
     "DraftLexicon",
     "EstimateGloss",

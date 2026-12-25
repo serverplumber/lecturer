@@ -768,6 +768,13 @@ Everything routine is in the `justfile`:
 - `estimate-gloss -o <dir>` — what a `redact --llm` run would still cost,
   spending nothing; `redact --llm` is gated on the same estimate. See
   Glossing cost and caching below.
+- `credits` — what Anthropic credit has been spent, from
+  `redaction/ledger.py`'s machine-wide log
+  (`~/.local/state/lecturer/credits.jsonl`): every paid call, with its cost,
+  request id and organisation. No API reports the balance, so a person
+  enters it (`--balance`, `--added`) and the verb says whether it matches.
+  Estimates fall back on the log's average answer size when a book has no
+  history of its own.
 
 ## Glossing cost and caching
 

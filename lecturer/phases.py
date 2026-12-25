@@ -21,17 +21,22 @@ from lecturer.io import (
 )
 from lecturer.workdir import WORKING_TEXT, prepare_workdir, section_stem
 from redaction import PROVIDERS, ProviderError, Script, price_tokens
+from redaction.ledger import Ledger
+from redaction.providers import AnthropicProvider
 from redaction.usage import append_usage
 
 _DEFAULT_ELOCUTION_DIR = Path.home() / ".config" / "lecturer" / "elocution"
 
 
 def _provider(app, defaults):
-    return PROVIDERS[app.pargs.provider](
+    provider = PROVIDERS[app.pargs.provider](
         model=app.pargs.model or defaults[app.pargs.provider],
         base_url=app.pargs.base_url,
         effort=app.pargs.effort,
     )
+    if isinstance(provider, AnthropicProvider):
+        Ledger().watch(provider, Path(app.pargs.output or ".").resolve().name)
+    return provider
 
 
 def _elocution_dir(app) -> Path:
