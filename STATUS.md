@@ -71,11 +71,32 @@ not in a synthetic test.
 
 ---
 
+- **EPUB text flattened or lost.** A survey of every EPUB in `texts/` found
+  words run together at line breaks (1,298 places in the Hazlitt), 3² read
+  as 32, table rows dropped, HTML comments read aloud, and a Part's heading
+  read at the end of the section before it. All fixed in
+  `extraction/epub.py`. Exponents and primes, which a voice misreads, are
+  now entered in `lexicon.json` by `redaction/notation.py`.
+- **Endnotes lost without a word.** All 595 of Sloterdijk's _You Must Change
+  Your Life_ went missing, and their numbers were read aloud in the text.
+  The notes were marked as notes but the links to them were not, so they were
+  taken out before anything had paired them; then a notes chapter in a layout
+  `endnotes.py` can't read was wiped regardless. Now nothing is removed until
+  it is paired, and marked notes nothing points to raise a warning.
+
 ## Open
 
 As of `4158dd0`. The first ten entries came out of a code review on
 2026-10-15; each was reproduced or measured on the real corpus, not
 reasoned about alone, except where an entry says otherwise.
+
+### Raised figures in PDFs are taken for note anchors
+
+**Gap.** `pdf.py` makes every superscript number a footnote marker, so an
+exponent in a PDF would be dropped with the notes. In a PDF whose notes don't
+pair up, it runs into the number before it instead.
+
+**Trigger.** The first PDF with mathematics in it. None is in `texts/` yet.
 
 ### The shared canon speaks Cicero's "Leg." as Philo's
 

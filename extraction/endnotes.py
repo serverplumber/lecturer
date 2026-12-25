@@ -33,8 +33,11 @@ def pull_endnotes(soups: list[BeautifulSoup]) -> list[Footnote]:
     notes: dict[tuple[str, str], Footnote] = {}
     for soup in soups:
         if _is_notes_chapter(soup):
-            _parse_notes_chapter(soup, notes)
-            if soup.body is not None:
+            found: dict[tuple[str, str], Footnote] = {}
+            _parse_notes_chapter(soup, found)
+            notes |= found
+            # A layout it can't read is left for another way of pairing.
+            if found and soup.body is not None:
                 soup.body.clear()
     if not notes:
         return []

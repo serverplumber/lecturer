@@ -70,7 +70,10 @@ something unverifiable, that's the thing to push back on.
   ornaments and `<hr>` rules count as breaks, and in an EPUB so does a gap
   followed by an unindented paragraph, read from the book's stylesheet
   (`gaps.py`, which also says what it is known to miss; expect to extend it
-  book by book, as with citations).
+  book by book, as with citations). A break right beside a picture is the
+  picture's frame and is dropped. In EPUBs, raised and lowered figures stay
+  so ("3²"), a table is one paragraph per row, a Part's heading opens the
+  first section under it, and Project Gutenberg's own notices are left out.
   `pdf.py`'s
   `ref` is `p{page}-n{number}` — `page` reads the PDF's own embedded page
   label (`Page.get_label()`, from its `/PageLabels`, falling back to a raw

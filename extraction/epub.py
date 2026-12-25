@@ -12,6 +12,7 @@ by nothing but a plain ``<a id=.. href=..>`` pair on each side.
 
 import hashlib
 import posixpath
+import warnings
 import zipfile
 from collections import Counter
 from collections.abc import Callable
@@ -20,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Comment, Tag
 
 from extraction.base import (
     BIBLIOGRAPHY_TITLE,
@@ -48,11 +49,25 @@ _DC_NS = {"dc": "http://purl.org/dc/elements/1.1/"}
 
 _NOTE_TYPES = frozenset({"footnote", "endnote", "rearnote", "doc-footnote", "doc-endnote"})
 _NOTEREF_TYPES = frozenset({"noteref", "doc-noteref"})
-_BLOCK_TAGS = ["h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "div"]
+_BLOCK_TAGS = [
+    *("h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote", "div"),
+    *("tr", "caption", "figcaption", "dt", "dd", "pre", "address"),
+]
 _PICTURE_TAGS = ("img", "svg")
 _UNIT_TAGS = [*_BLOCK_TAGS, *_PICTURE_TAGS, "hr"]
 _HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 _MAX_TITLE_LENGTH = 60
+
+# "3<sup>2</sup>" is not 32. Raised letters ("16<sup>th</sup>") read the same
+# on the line, so only figures and signs are kept raised.
+_RAISED = {
+    "sup": str.maketrans("0123456789+-−=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾"),  # noqa: RUF001
+    "sub": str.maketrans("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎"),  # noqa: RUF001
+}
+# How Project Gutenberg marks its own notices and licence. They are the
+# distributor's words, not the book's.
+_WRAPPER_CLASS = "pg-boilerplate"
+_WRAPPER_HEADINGS = ("#pg-header-heading", "#pg-footer-heading")
 
 
 class EpubExtractor:
@@ -63,13 +78,20 @@ class EpubExtractor:
             leaves = _nav_leaves(archive)
             openings = find_gaps(archive, paths, soups)
             footnotes: list[Footnote] = []
+            refs = {ref for soup in soups for ref in _noterefs(soup)}
             for soup in soups:
-                footnotes.extend(_pull_footnotes(soup))
+                footnotes.extend(_pull_footnotes(soup, refs))
                 _mark_noterefs(soup)
             if not footnotes:
                 footnotes = pull_endnotes(soups)
             if not footnotes:
                 footnotes = _pull_href_footnotes(paths, soups)
+            if unpaired := sum(_drop_unpaired(soup) for soup in soups):
+                warnings.warn(
+                    f"{document.name}: nothing in the text points to {unpaired} of its notes, "
+                    "so they are left out",
+                    stacklevel=2,
+                )
             marks = _Marks(archive, gaps={id(tag) for tag in openings})
             if leaves:
                 return Extraction(sections=_split_sections(paths, soups, leaves, footnotes, marks))
@@ -111,7 +133,21 @@ class _Marks:
             if id(tag) in self.gaps:
                 marked.append((tag, mark_break("", self.breaks)))
             marked.append((tag, text))
-        return marked
+        return self._unframed(marked)
+
+    def _unframed(self, blocks: list[tuple[Tag, str]]) -> list[tuple[Tag, str]]:
+        """The same blocks without the breaks right beside a picture.
+
+        A rule or a gap there sets off the picture, not a scene.
+        """
+        breaks = {entry.marker for entry in self.breaks}
+        pictures = {entry.marker for entry in self.figures.values()}
+        texts = ["", *(text for _, text in blocks), ""]
+        return [
+            block
+            for block, before, after in zip(blocks, texts, texts[2:], strict=False)
+            if block[1] not in breaks or not {before, after} & pictures
+        ]
 
     def _picture(self, path: str, tag: Tag) -> str:
         """The marker for an ``<img>`` or ``<svg>``, or nothing if it has no file."""
@@ -234,20 +270,38 @@ def _nav_leaves(archive: zipfile.ZipFile) -> list[tuple[str, str, str | None]]:
     return _flatten_navmap(top, ncx_dir)
 
 
+def _source(point: ElementTree.Element) -> str:
+    content = point.find("n:content", _NCX_NS)
+    return content.attrib.get("src", "") if content is not None else ""
+
+
 def _flatten_navmap(
-    points: list[ElementTree.Element], base_dir: PurePosixPath
+    points: list[ElementTree.Element], base_dir: PurePosixPath, opening: str = ""
 ) -> list[tuple[str, str, str | None]]:
+    """The leaves under ``points``, the first of them starting at ``opening``.
+
+    That is where its parent starts. A Part's heading, or a "Chapter II" with
+    the chapter's title nested under it, belongs with what follows it, not at
+    the end of the section before.
+    """
     leaves: list[tuple[str, str, str | None]] = []
     for point in points:
-        children = point.findall("n:navPoint", _NCX_NS)
-        if children:
-            leaves.extend(_flatten_navmap(children, base_dir))
-            continue
         label = point.find("n:navLabel/n:text", _NCX_NS)
-        content = point.find("n:content", _NCX_NS)
-        if label is None or label.text is None or content is None or not content.attrib.get("src"):
+        source = opening or _source(point)
+        if source.endswith(_WRAPPER_HEADINGS):
             continue
-        path, _, fragment = unquote(content.attrib["src"]).partition("#")
+        opening = ""
+        children = [
+            child
+            for child in point.findall("n:navPoint", _NCX_NS)
+            if not _source(child).endswith(_WRAPPER_HEADINGS)
+        ]
+        if children:
+            leaves.extend(_flatten_navmap(children, base_dir, source))
+            continue
+        if label is None or label.text is None or not source:
+            continue
+        path, _, fragment = unquote(source).partition("#")
         leaves.append((" ".join(label.text.split()), str(base_dir / path), fragment or None))
     return leaves
 
@@ -270,13 +324,40 @@ def _semantic_types(tag: Tag) -> set[str]:
     return set(_attr(tag, "epub:type").split()) | set(_attr(tag, "role").split())
 
 
-def _pull_footnotes(soup: BeautifulSoup) -> list[Footnote]:
-    """Detach footnote elements from the document and return them."""
+def _is_note(tag: Tag) -> bool:
+    return bool(_semantic_types(tag) & _NOTE_TYPES)
+
+
+def _is_noteref(tag: Tag) -> bool:
+    return bool(_semantic_types(tag) & _NOTEREF_TYPES)
+
+
+def _noterefs(soup: BeautifulSoup) -> list[str]:
+    """The ids that anchors marked as note references point to."""
+    return [_attr(anchor, "href").rpartition("#")[2] for anchor in soup.find_all(_is_noteref)]
+
+
+def _pull_footnotes(soup: BeautifulSoup, refs: set[str]) -> list[Footnote]:
+    """Detach the footnote elements that ``refs`` name, and return them.
+
+    A note may be marked as one while the anchor in the text is a plain link
+    (Sloterdijk's *You Must Change Your Life*). Those stay where they are, for
+    the ways of pairing that don't rely on the marking.
+    """
     notes = []
-    for element in soup.find_all(lambda tag: bool(_semantic_types(tag) & _NOTE_TYPES)):
-        element.extract()
-        notes.append(Footnote(ref=_attr(element, "id"), text=element.get_text(" ", strip=True)))
+    for element in soup.find_all(_is_note):
+        if (ref := _attr(element, "id")) in refs:
+            element.extract()
+            notes.append(Footnote(ref=ref, text=element.get_text(" ", strip=True)))
     return notes
+
+
+def _drop_unpaired(soup: BeautifulSoup) -> int:
+    """Detach the notes no way of pairing could place; return how many there were."""
+    unpaired = soup.find_all(_is_note)
+    for element in unpaired:
+        element.extract()
+    return len(unpaired)
 
 
 def _pull_bibliography(soup: BeautifulSoup) -> tuple[list[BibliographyEntry], str | None]:
@@ -336,7 +417,7 @@ def _ends_entry(text: str) -> bool:
 
 def _mark_noterefs(soup: BeautifulSoup) -> None:
     """Replace footnote anchors with ``[^ref]`` markers tying them to their notes."""
-    for anchor in soup.find_all(lambda tag: bool(_semantic_types(tag) & _NOTEREF_TYPES)):
+    for anchor in soup.find_all(_is_noteref):
         ref = _attr(anchor, "href").rpartition("#")[2]
         anchor.replace_with(noteref_marker(ref, anchor.get_text()))
 
@@ -515,6 +596,7 @@ def _top_level_blocks(container: Tag, picture: Callable[[Tag], str]) -> list[tup
 
     A drawn rule (``<hr>``) is a unit too, the only kind with no text. A
     picture is part of the text it sits in, as whatever ``picture`` returns.
+    A table is read across, one unit per row.
     """
     units: list[tuple[Tag, str]] = []
     buffer: list[str] = []
@@ -539,7 +621,11 @@ def _top_level_blocks(container: Tag, picture: Callable[[Tag], str]) -> list[tup
         # entire chapter's headings and paragraphs into a single unit
         # whenever they sat under so much as a bare ``<body>``.
         for child in node.children:
+            if isinstance(child, Comment):
+                continue
             if isinstance(child, Tag):
+                if _WRAPPER_CLASS in (child.get("class") or []):
+                    continue
                 if child.name in _BLOCK_TAGS:
                     flush(owner)
                     walk(child, child)
@@ -547,6 +633,10 @@ def _top_level_blocks(container: Tag, picture: Callable[[Tag], str]) -> list[tup
                 elif child.name == "hr":
                     flush(owner)
                     units.append((child, ""))
+                elif child.name == "br":
+                    buffer.append(" ")
+                elif child.name in _RAISED and _is_numeric(child):
+                    buffer.append(child.get_text(strip=True).translate(_RAISED[child.name]))
                 elif child.name in _PICTURE_TAGS:
                     marker = picture(child)
                     if owner is not container:
@@ -554,6 +644,8 @@ def _top_level_blocks(container: Tag, picture: Callable[[Tag], str]) -> list[tup
                     elif marker:
                         units.append((child, marker))
                 else:
+                    if child.name in ("td", "th"):
+                        buffer.append(" ")
                     walk(child, owner)
             else:
                 buffer.append(str(child))
@@ -561,6 +653,17 @@ def _top_level_blocks(container: Tag, picture: Callable[[Tag], str]) -> list[tup
     walk(container, container)
     flush(container)
     return units
+
+
+def _is_numeric(raised: Tag) -> bool:
+    """Whether a ``<sup>`` or ``<sub>`` holds only figures, and isn't a link to a note."""
+    text = raised.get_text(strip=True)
+    linked = raised.find("a") or raised.find_parent("a")
+    return (
+        any(c.isdigit() for c in text)
+        and not linked
+        and all(ord(c) in _RAISED["sup"] for c in text)
+    )
 
 
 def _blocks_text(blocks: list[tuple[Tag, str]]) -> str:
@@ -596,7 +699,7 @@ def _find_leaf_block(
     for i, (owner, _) in enumerate(blocks):
         if order[id(owner)] >= holder_order:
             return i
-    return None
+    return len(blocks)  # the leaf is there, but nothing under it is read
 
 
 def _split_sections(
