@@ -9,6 +9,7 @@ deserve airtime and respeaks them as asides. Notes whose anchor never appears st
 """
 
 import re
+from dataclasses import replace
 
 from extraction import Footnote
 from redaction.base import ANCHOR, Manner, Script, ScriptSection, Utterance
@@ -33,11 +34,7 @@ class NoteDropper:
                 ScriptSection(
                     title=section.title,
                     utterances=[
-                        Utterance(
-                            text=ANCHOR.sub("", utterance.text).strip(),
-                            manner=utterance.manner,
-                            lang=utterance.lang,
-                        )
+                        replace(utterance, text=ANCHOR.sub("", utterance.text).strip())
                         if utterance.manner is Manner.BODY
                         else utterance
                         for utterance in section.utterances
@@ -106,12 +103,12 @@ def weave_utterance(
     start = 0
     for cut in sorted(breaks):
         if body := stripped[start:cut].strip():
-            result.append(Utterance(text=body, manner=Manner.BODY))
+            result.append(utterance.part(body, first=not result))
         for ref in breaks[cut]:
             if note := notes.get(ref):
                 woven.add(ref)
                 result.append(Utterance(text=note.text, manner=Manner.DIGRESSION))
         start = cut
     if tail := stripped[start:].strip():
-        result.append(Utterance(text=tail, manner=Manner.BODY))
+        result.append(utterance.part(tail, first=not result))
     return result

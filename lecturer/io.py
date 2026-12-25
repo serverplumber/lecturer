@@ -9,9 +9,15 @@ from pathlib import Path
 from extraction import Extraction
 from kinds import Review
 from lecturer.workdir import section_stem
-from redaction import Manner, Script, ScriptSection, Utterance
+from redaction import Manner, Pause, Script, ScriptSection, Utterance
 
-_TAG = re.compile(r"^\[(\w+)(?: lang=([\w-]+))?\]$")
+_TAG = re.compile(r"^\[(\w[^\[\]]*)\]$")
+_ATTRIBUTES = ("speaker", "lang", "spoken_in", "pause")
+_DIRECTION = "direction:"
+
+
+class ScriptError(ValueError):
+    """A redactions file, most likely hand-edited, that can't be read back."""
 
 
 def write_sections(extraction: Extraction, directory: Path) -> Path:
@@ -32,19 +38,15 @@ def write_redactions(script: Script, directory: Path, variant: str) -> Path:
 
     Weaving variants fork the tree, mirroring ``audio/``. Each file opens
     with a ``[section] title`` header so later phases can read the script
-    back; utterances follow, separated by blank lines, each under a
-    ``[manner]`` or ``[manner lang=xx]`` tag line. Notes no layer wove in
-    are kept next door in ``.unwoven.txt`` files.
+    back; utterances follow, separated by blank lines, each under a tag line
+    (see :func:`_render`). Notes no layer wove in are kept next door in
+    ``.unwoven.txt`` files.
     """
     redactions_dir = directory / "redactions" / variant
     redactions_dir.mkdir(parents=True, exist_ok=True)
     for index, section in enumerate(script.sections, start=1):
         stem = section_stem(index, section.title)
-        rendered = "\n\n".join(
-            f"[{utterance.manner}{'' if utterance.lang == 'en' else f' lang={utterance.lang}'}]"
-            f"\n{utterance.text}"
-            for utterance in section.utterances
-        )
+        rendered = "\n\n".join(_render(utterance) for utterance in section.utterances)
         (redactions_dir / f"{stem}.txt").write_text(f"[section] {section.title}\n\n{rendered}\n")
         if section.footnotes:
             notes = "\n".join(f"[^{note.ref}]: {note.text}" for note in section.footnotes)
@@ -70,7 +72,9 @@ def read_redactions(directory: Path, variant: str) -> Script | None:
 
     The inverse of :func:`write_redactions` — this file tree is the
     interface between the redaction and recitation phases. Returns
-    ``None`` when the variant has not been redacted yet.
+    ``None`` when the variant has not been redacted yet, and raises
+    :class:`ScriptError` on a tag it can't read, rather than leave the words
+    under it unspoken.
     """
     redactions_dir = directory / "redactions" / variant
     files = sorted(
@@ -87,16 +91,73 @@ def read_redactions(directory: Path, variant: str) -> Script | None:
             title = path.stem  # pre-header files: slugified but serviceable
         utterances = []
         for block in blocks[1:]:
-            tag, _, text = block.partition("\n")
-            match = _TAG.match(tag.strip())
-            if match is None or not text.strip():
-                continue
-            utterances.append(
-                Utterance(
-                    text=text.strip(),
-                    manner=Manner(match.group(1)),
-                    lang=match.group(2) or "en",
-                )
-            )
+            try:
+                utterance = _parse(block)
+            except ScriptError as error:
+                raise ScriptError(f"{path}: {error}") from error
+            if utterance is not None:
+                utterances.append(utterance)
         sections.append(ScriptSection(title=title, utterances=utterances))
     return Script(sections=sections)
+
+
+def _render(utterance: Utterance) -> str:
+    """One utterance as a block: its tag, its direction if any, its words.
+
+    The tag names the manner and whatever isn't the default: ``[body]``,
+    ``[body speaker=girl lang=es]``. A direction is free text, so it gets the
+    line below rather than a place in the tag.
+    """
+    attributes = {
+        "speaker": utterance.speaker,
+        "lang": utterance.lang if utterance.lang != "en" else None,
+        "spoken_in": utterance.spoken_in,
+        "pause": utterance.pause,
+    }
+    tag = "".join(f" {name}={value}" for name, value in attributes.items() if value)
+    lines = [f"[{utterance.manner}{tag}]"]
+    direction = " ".join((utterance.direction or "").split())
+    # An empty direction line keeps words that happen to start the same way
+    # from being read back as one.
+    if direction or utterance.text.startswith(_DIRECTION):
+        lines.append(f"{_DIRECTION} {direction}".rstrip())
+    return "\n".join([*lines, utterance.text])
+
+
+def _parse(block: str) -> Utterance | None:
+    """The inverse of :func:`_render`; ``None`` for a block with no tag or no words.
+
+    People edit these files, so attributes may come in any order.
+    """
+    tag, _, text = block.partition("\n")
+    tag = tag.strip()
+    if not tag.startswith("["):
+        return None
+    match = _TAG.match(tag)
+    if match is None:
+        raise ScriptError(f"can't read the tag {tag}")
+    manner, *pairs = match.group(1).split()
+    attributes: dict[str, str] = {}
+    for pair in pairs:
+        name, _, value = pair.partition("=")
+        if name not in _ATTRIBUTES or not value or name in attributes:
+            raise ScriptError(f"can't read {pair!r} in the tag {tag}")
+        attributes[name] = value
+    direction = None
+    if text.startswith(_DIRECTION):
+        line, _, text = text.partition("\n")
+        direction = line.removeprefix(_DIRECTION).strip() or None
+    if not text.strip():
+        return None
+    try:
+        return Utterance(
+            text=text.strip(),
+            manner=Manner(manner),
+            lang=attributes.get("lang", "en"),
+            speaker=attributes.get("speaker"),
+            direction=direction,
+            spoken_in=attributes.get("spoken_in"),
+            pause=Pause(attributes["pause"]) if "pause" in attributes else None,
+        )
+    except ValueError as error:
+        raise ScriptError(f"{error} in the tag {tag}") from error

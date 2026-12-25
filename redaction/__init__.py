@@ -4,7 +4,7 @@ Which layers run, and in what order, is each kind of text's own business: see
 ``kinds/``.
 """
 
-from redaction.base import Manner, Redactor, Script, ScriptSection, Utterance
+from redaction.base import Manner, Pause, Redactor, Script, ScriptSection, Utterance
 from redaction.cantillation import Cantillator
 from redaction.elocution import (
     BARE_AUTHORS,
@@ -48,6 +48,7 @@ __all__ = [
     "Manner",
     "NearMiss",
     "NoteDropper",
+    "Pause",
     "Provider",
     "ProviderError",
     "Redactor",

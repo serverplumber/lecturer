@@ -71,8 +71,8 @@ def _tag_utterance(utterance: Utterance) -> list[Utterance]:
     if tail := utterance.text[consumed:].strip():
         pieces.append((tail, utterance.lang))
     return [
-        Utterance(text=text, manner=utterance.manner, lang=lang)
-        for text, lang in _absorb_crumbs(pieces)
+        utterance.part(text, first=index == 0, lang=lang)
+        for index, (text, lang) in enumerate(_absorb_crumbs(pieces))
     ]
 
 

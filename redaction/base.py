@@ -8,7 +8,7 @@ applied in order and each leaves the script closer to performable.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Protocol, Self
 
@@ -26,17 +26,39 @@ class Manner(StrEnum):
     DIGRESSION = "digression"
 
 
+class Pause(StrEnum):
+    """How an utterance follows the one before, when not by the usual gap."""
+
+    SHORT = "short"  # the same paragraph: a line of dialogue and its "he said"
+
+
 @dataclass
 class Utterance:
     """A stretch of the script delivered in one manner and one language.
 
-    ``lang`` is a BCP 47 / ISO 639 code; the default is the language the
-    lecture is held in.
+    ``lang`` is the language the words are in, a BCP 47 / ISO 639 code; the
+    default is the language the lecture is held in. ``spoken_in`` is the
+    language being spoken where the author has translated it: printed in
+    English, said in Spanish. ``speaker`` is ``None`` for the narrator.
+    ``direction`` says how to deliver the words, in plain language, and is
+    never spoken itself.
     """
 
     text: str
     manner: Manner = Manner.BODY
     lang: str = "en"
+    speaker: str | None = None
+    direction: str | None = None
+    spoken_in: str | None = None
+    pause: Pause | None = None
+
+    def part(self, text: str, *, first: bool, lang: str | None = None) -> Self:
+        """A stretch split off this utterance, delivered the same way.
+
+        Only the ``first`` part keeps ``pause``, which describes the gap
+        before the whole.
+        """
+        return replace(self, text=text, lang=lang or self.lang, pause=self.pause if first else None)
 
 
 @dataclass

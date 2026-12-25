@@ -14,8 +14,9 @@ carries its own punctuation is left exactly as the author wrote it.
 """
 
 import re
+from dataclasses import replace
 
-from redaction.base import Script, ScriptSection, Utterance
+from redaction.base import Script, ScriptSection
 
 # About as far as Kokoro reads aloud before improvising a breath.
 _BREATH_CHARS = 110
@@ -72,9 +73,7 @@ class Cantillator:
                 ScriptSection(
                     title=section.title,
                     utterances=[
-                        Utterance(text=_point(u.text), manner=u.manner, lang=u.lang)
-                        if u.lang == "en"
-                        else u
+                        replace(u, text=_point(u.text)) if u.lang == "en" else u
                         for u in section.utterances
                     ],
                     footnotes=section.footnotes,

@@ -14,6 +14,7 @@ would destroy.
 """
 
 import re
+from dataclasses import replace
 
 from redaction.base import ANCHOR, Manner, Script, ScriptSection, Utterance
 
@@ -40,7 +41,7 @@ def _mend_section(section: ScriptSection) -> ScriptSection:
             and utterance.manner is Manner.BODY
             and _joins(previous.text, utterance.text)
         ):
-            utterances[-1] = Utterance(text=_join(previous.text, utterance.text))
+            utterances[-1] = replace(previous, text=_join(previous.text, utterance.text))
         else:
             utterances.append(utterance)
     return ScriptSection(title=section.title, utterances=utterances, footnotes=section.footnotes)

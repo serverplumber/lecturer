@@ -35,9 +35,9 @@ substring that an earlier, wider citation should have owned whole.
 
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from redaction.base import Script, ScriptSection, Utterance
+from redaction.base import Script, ScriptSection
 
 _ONES = (
     "zero",
@@ -509,13 +509,7 @@ class Elocutor:
             utterances = []
             for index, u in enumerate(section.utterances, start=1):
                 self._scan(u.text, section.title, f"paragraph {index}")
-                utterances.append(
-                    Utterance(
-                        text=self._pattern.sub(self._replace, u.text),
-                        manner=u.manner,
-                        lang=u.lang,
-                    )
-                )
+                utterances.append(replace(u, text=self._pattern.sub(self._replace, u.text)))
             # A weaver leaves notes here only when it didn't fold them into
             # the utterances above (``NoteDropper``'s ``book`` variant) —
             # those citations never reach the text scanned above, so they'd

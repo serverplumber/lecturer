@@ -158,11 +158,11 @@ def _split(utterance: Utterance, switches: list[Switch]) -> list[Utterance]:
     consumed = 0
     for start, end, lang in sorted(located):
         if before := utterance.text[consumed:start].strip():
-            pieces.append(Utterance(text=before, manner=utterance.manner, lang=utterance.lang))
-        pieces.append(Utterance(text=utterance.text[start:end], manner=utterance.manner, lang=lang))
+            pieces.append(utterance.part(before, first=not pieces))
+        pieces.append(utterance.part(utterance.text[start:end], first=not pieces, lang=lang))
         consumed = end
     if after := utterance.text[consumed:].strip():
-        pieces.append(Utterance(text=after, manner=utterance.manner, lang=utterance.lang))
+        pieces.append(utterance.part(after, first=not pieces))
     return pieces
 
 

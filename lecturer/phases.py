@@ -11,7 +11,13 @@ from pathlib import Path
 
 from extraction import Extraction, UnsupportedFormatError, extract, read_metadata
 from kinds import Job, TextType, billed_variant, load_type, variant_named
-from lecturer.io import read_redactions, write_redactions, write_review, write_sections
+from lecturer.io import (
+    ScriptError,
+    read_redactions,
+    write_redactions,
+    write_review,
+    write_sections,
+)
 from lecturer.workdir import WORKING_TEXT, prepare_workdir, section_stem
 from redaction import PROVIDERS, ProviderError, Script, price_tokens
 from redaction.usage import append_usage
@@ -185,7 +191,12 @@ def _ensure_redactions(app, directory: Path) -> Script | None:
     """
     kind = load_type(directory)
     variant = getattr(app.pargs, "variant", kind.default.name)
-    script = read_redactions(directory, variant)
+    try:
+        script = read_redactions(directory, variant)
+    except ScriptError as error:
+        app.log.error(str(error))
+        app.exit_code = 1
+        return None
     if script is not None:
         return script
     if variant == billed_variant(kind).name:

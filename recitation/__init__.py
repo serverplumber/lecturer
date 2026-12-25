@@ -20,14 +20,16 @@ import soundfile
 from extraction import Metadata
 from recitation.kokoro import KokoroReciter
 from recitation.lexicon import Lexicon, draft
-from redaction import Manner, Script, Utterance
+from redaction import Manner, Pause, Script, Utterance
 
 __all__ = ["KokoroReciter", "Lexicon", "Reciter", "draft", "publish", "recite"]
 
 # Breathing room between utterances, in seconds: a paragraph break gets a
-# proper pause, the pivot into or out of an aside a shorter one.
+# proper pause, the pivot into or out of an aside a shorter one, and a line
+# of dialogue and its "he said" barely any.
 _PARAGRAPH_PAUSE = 0.6
 _DIGRESSION_PAUSE = 0.35
+_SHORT_PAUSE = 0.15
 
 
 class Reciter(Protocol):
@@ -114,15 +116,35 @@ def _signature(section, reciter: Reciter) -> str:
         [
             reciter.fingerprint,
             *([lexicon] if lexicon else []),
-            *((u.text, u.manner, u.lang) for u in section.utterances),
+            *((u.text, u.manner, u.lang, *_performance(u)) for u in section.utterances),
         ]
     )
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def _performance(utterance: Utterance) -> list[dict[str, str]]:
+    """What a signature adds for an utterance's performance, if it has any.
+
+    Nothing when nothing is set, for the same reason as the lexicon digest;
+    by name, so that ``speaker=es`` and ``spoken_in=es`` don't hash alike.
+    """
+    fields = {
+        "speaker": utterance.speaker,
+        "direction": utterance.direction,
+        "spoken_in": utterance.spoken_in,
+        "pause": utterance.pause,
+    }
+    present = {name: value for name, value in fields.items() if value}
+    return [present] if present else []
+
+
 def _pause(before: Utterance, after: Utterance, sample_rate: int) -> np.ndarray:
-    aside = Manner.DIGRESSION in (before.manner, after.manner)
-    seconds = _DIGRESSION_PAUSE if aside else _PARAGRAPH_PAUSE
+    if after.pause is Pause.SHORT:
+        seconds = _SHORT_PAUSE
+    elif Manner.DIGRESSION in (before.manner, after.manner):
+        seconds = _DIGRESSION_PAUSE
+    else:
+        seconds = _PARAGRAPH_PAUSE
     return np.zeros(int(seconds * sample_rate), dtype=np.float32)
 
 

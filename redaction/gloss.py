@@ -289,7 +289,12 @@ class Glossator:
         # Dropping a bare citation is the model doing its job, so every note
         # it saw counts as handled; only anchorless notes stay leftover.
         woven.update(present)
-        return [Utterance(text=piece["text"], manner=Manner(piece["manner"])) for piece in pieces]
+        return [
+            utterance.part(piece["text"], first=index == 0)
+            if piece["manner"] == Manner.BODY
+            else Utterance(text=piece["text"], manner=Manner(piece["manner"]))
+            for index, piece in enumerate(pieces)
+        ]
 
     def _ask(
         self,
