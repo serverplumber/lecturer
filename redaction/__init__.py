@@ -24,6 +24,7 @@ from redaction.estimate import (
 from redaction.gloss import Glossator, RevertedParagraph, ensure_synopsis
 from redaction.interpret import TongueInterpreter
 from redaction.mend import SeamMender
+from redaction.notation import find_notation
 from redaction.providers import (
     DEFAULT_MODELS,
     PROVIDERS,
@@ -64,6 +65,7 @@ __all__ = [
     "default_systems",
     "ensure_synopsis",
     "estimate_gloss_cost",
+    "find_notation",
     "price_tokens",
     "render_estimate",
 ]

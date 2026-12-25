@@ -20,7 +20,7 @@ from lecturer.io import (
     write_sections,
 )
 from lecturer.workdir import WORKING_TEXT, prepare_workdir, section_stem
-from redaction import PROVIDERS, ProviderError, Script, price_tokens
+from redaction import PROVIDERS, ProviderError, Script, find_notation, price_tokens
 from redaction.ledger import Ledger
 from redaction.providers import AnthropicProvider
 from redaction.usage import append_usage
@@ -148,6 +148,7 @@ def _redact_phase(app, directory: Path, job: Job) -> Script:
         f"redacted into {redactions_dir}: {job.summary(script)}"
         + (f", other tongues: {spoken}" if tongues else "")
     )
+    _enter_notation(app, directory, script)
     tagger = job.tagger
     if tagger is not None and (tagger.input_tokens or tagger.output_tokens):
         app.log.info(
@@ -156,6 +157,24 @@ def _redact_phase(app, directory: Path, job: Job) -> Script:
         )
     _persist_usage(app, directory, job)
     return script
+
+
+def _enter_notation(app, directory: Path, script: Script) -> None:
+    """Enter the script's exponents, primes and the like in ``lexicon.json``."""
+    skip = load_type(directory).skip
+    spoken = Script([section for section in script.sections if not skip(section.title)])
+    notation = find_notation(spoken)
+    if not notation:
+        return
+    # Imported here because the package brings the speech engine with it.
+    from recitation.lexicon import merge
+
+    path = directory / "lexicon.json"
+    added, unread = merge(path, notation)
+    if added:
+        app.log.info(f"{added} written form(s) such as 3² given entries in {path}")
+    if unread:
+        app.log.warning(f"{unread} written form(s) have no reading yet — see the notes in {path}")
 
 
 def _recite_phase(

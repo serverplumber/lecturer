@@ -252,6 +252,12 @@ something unverifiable, that's the thing to push back on.
   model list was rejected in favour of this since it would only go stale as
   new models ship.
 
+- `redaction/notation.py` finds written forms the voice misreads, such as
+  exponents and primes, and `redact` enters them in `lexicon.json`. A form
+  with one meaning gets a reading; one with several ("G²", a power or an
+  edition) gets a `note` and no reading, which the lexicon ignores until
+  someone fills it in. No model is involved.
+
 - **Citation dictation**, in `redaction/elocution/` — inline scholarly
   citations ("1 Cor 10:2–4", "Or. 32.9.6–10") are author's-own-prose, not
   apparatus, so they can't be dropped like bare footnotes; they need to be

@@ -41,9 +41,7 @@ class Lexicon:
         }
         self.digest = hashlib.sha256(json.dumps(self.entries, sort_keys=True).encode()).hexdigest()
         terms = sorted(self.entries, key=len, reverse=True)
-        self._pattern = (
-            re.compile(r"\b(?:" + "|".join(re.escape(t) for t in terms) + r")\b") if terms else None
-        )
+        self._pattern = re.compile("|".join(_whole(term) for term in terms)) if terms else None
 
     @classmethod
     def load(cls, path: Path) -> "Lexicon | None":
@@ -79,6 +77,30 @@ class Lexicon:
             return ""
         payload = json.dumps([(term, self.entries[term]) for term in hits], sort_keys=True)
         return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _whole(term: str) -> str:
+    """A pattern for ``term`` as a whole word, whichever ends of it are word-like.
+
+    A letter with a prime ends in a mark, so a plain word boundary would never match after it.
+    """
+    before = r"(?<!\w)" if re.match(r"\w", term) else ""
+    after = r"(?!\w)" if re.search(r"\w$", term) else ""
+    return before + re.escape(term) + after
+
+
+def merge(path: Path, entries: dict[str, dict]) -> tuple[int, int]:
+    """Add ``entries`` the lexicon doesn't have yet; what it has is never changed.
+
+    Returns how many were added, and how many of ``entries`` still have no
+    reading.
+    """
+    lexicon: dict[str, dict] = json.loads(path.read_text()) if path.exists() else {}
+    new = {term: entry for term, entry in entries.items() if term not in lexicon}
+    if new:
+        path.write_text(json.dumps({**lexicon, **new}, ensure_ascii=False, indent=1))
+    unread = sum(not _MECHANISMS & (lexicon | new)[term].keys() for term in entries)
+    return len(new), unread
 
 
 _DRAFT_SYSTEM = """\
