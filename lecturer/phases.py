@@ -68,8 +68,11 @@ def _extract_phase(app, directory: Path, document: Path | None) -> Extraction | 
         return None
     sections_dir = write_sections(extraction, directory)
     notes = sum(len(section.footnotes) for section in extraction.sections)
+    breaks = sum(len(section.breaks) for section in extraction.sections)
+    marks = f", {breaks} scene breaks" if breaks else ""
     app.log.info(
-        f"extracted {len(extraction.sections)} sections ({notes} footnotes) into {sections_dir}"
+        f"extracted {len(extraction.sections)} sections ({notes} footnotes{marks}) "
+        f"into {sections_dir}"
     )
     return extraction
 

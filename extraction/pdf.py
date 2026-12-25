@@ -40,7 +40,10 @@ from extraction.base import (
     Extraction,
     Footnote,
     Metadata,
+    SceneBreak,
     Section,
+    is_ornament,
+    mark_break,
 )
 
 _PAGE_NUMBER = re.compile(r"^(?:\d+|[ivxlcdm]+)$", re.IGNORECASE)
@@ -115,7 +118,11 @@ class PdfExtractor:
                 stacklevel=2,
             )
             page_texts, notes = _assemble(pages, page_labels, body_size, None, furniture)
-        sections = _split_sections(pages, page_texts, notes, outline, body_size, furniture)
+        breaks: list[SceneBreak] = []
+        page_texts = [
+            [mark_break(p, breaks) if is_ornament(p) else p for p in page] for page in page_texts
+        ]
+        sections = _split_sections(pages, page_texts, notes, breaks, outline, body_size, furniture)
         return Extraction(sections=sections)
 
 
@@ -203,6 +210,7 @@ def _split_sections(
     pages: list[list[list[_Line]]],
     page_texts: list[list[str]],
     notes: list[tuple[int, Footnote]],
+    breaks: list[SceneBreak],
     outline: list[list],
     body_size: float,
     furniture: set[str],
@@ -254,7 +262,12 @@ def _split_sections(
             text = "\n\n".join(p for page in page_texts[start - 1 : end] for p in page)
         if text or section_notes:
             sections.append(
-                Section(title=title, text=text, footnotes=section_notes, bibliography=bibliography)
+                Section(
+                    title=title,
+                    text=text,
+                    marked=[*section_notes, *(b for b in breaks if b.marker in text)],
+                    bibliography=bibliography,
+                )
             )
     return sections
 

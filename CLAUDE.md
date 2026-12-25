@@ -59,7 +59,16 @@ something unverifiable, that's the thing to push back on.
   is next: `docs/planned/fiction.md`.
 
 - `extraction/` — strategy-pattern extractors (epub, pdf) producing
-  `Section`s of running text with `[^ref]`-anchored footnotes. `pdf.py`'s
+  `Section`s of running text with markers, and a table (`Section.marked`)
+  of what they point to: `[^ref]` for a `Footnote`, `[break b1]` for a
+  `SceneBreak`. Every book is marked the same way whatever its kind; a kind
+  with no use for an entry asks for it back as printed
+  (`Extraction.putting_back`), as monographs do with breaks. Printed
+  ornaments and `<hr>` rules count as breaks, and in an EPUB so does a gap
+  followed by an unindented paragraph, read from the book's stylesheet
+  (`gaps.py`, which also says what it is known to miss; expect to extend it
+  book by book, as with citations).
+  `pdf.py`'s
   `ref` is `p{page}-n{number}` — `page` reads the PDF's own embedded page
   label (`Page.get_label()`, from its `/PageLabels`, falling back to a raw
   sequential count only when the PDF has none) rather than that raw count

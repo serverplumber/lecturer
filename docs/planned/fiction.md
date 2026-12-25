@@ -286,7 +286,11 @@ the text and an entry in a table. Scene breaks, figures and equations join
 the same table, each entry with its kind and its original content. A marker
 can sit in the middle of a sentence, which an equation needs. Extraction
 looks for every kind in every book, whatever the type, and marks them
-without judging them.
+without judging them. A type with no use for one puts back what was printed.
+
+Scene breaks are found from printed ornaments, drawn rules and, in EPUBs,
+layout: a gap followed by a paragraph without the usual indent, read from
+the stylesheet. `extraction/gaps.py` lists what it misses.
 
 **A part** handles one kind of content: it interprets it, offers ways of
 speaking it, checks the result and says what belongs in `review.md`. The
@@ -502,9 +506,9 @@ phase 1 starts from there.
    still come out the same. Fiction has nothing to be compared with yet,
    and builds its own from the benchmarks.
 
-    1. Extend the script format.
-    2. Generalise the marker table, holding footnotes and scene breaks. A
-       type that doesn't use scene breaks puts back what was printed.
+    1. Done: extend the script format.
+    2. Done: generalise the marker table, holding footnotes and scene
+       breaks.
     3. Add `fiction` with only its `book` variant.
 
    Done when monographs redact to identical files, and step 3 needed no

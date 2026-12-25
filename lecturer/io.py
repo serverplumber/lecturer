@@ -4,9 +4,10 @@ inspect or hand-edit it between phases.
 """
 
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
-from extraction import Extraction
+from extraction import Extraction, Marked
 from kinds import Review
 from lecturer.workdir import section_stem
 from redaction import Manner, Pause, Script, ScriptSection, Utterance
@@ -21,16 +22,22 @@ class ScriptError(ValueError):
 
 
 def write_sections(extraction: Extraction, directory: Path) -> Path:
-    """Write each section to ``sections/NN_title.txt`` plus a footnotes file."""
+    """Write each section to ``sections/NN_title.txt``, and what it marks beside it."""
     sections_dir = directory / "sections"
     sections_dir.mkdir(exist_ok=True)
     for index, section in enumerate(extraction.sections, start=1):
         stem = section_stem(index, section.title)
         (sections_dir / f"{stem}.txt").write_text(section.text + "\n")
         if section.footnotes:
-            notes = "\n".join(f"[^{note.ref}]: {note.text}" for note in section.footnotes)
-            (sections_dir / f"{stem}.footnotes.txt").write_text(notes + "\n")
+            (sections_dir / f"{stem}.footnotes.txt").write_text(_table(section.footnotes))
+        if section.breaks:
+            (sections_dir / f"{stem}.breaks.txt").write_text(_table(section.breaks))
     return sections_dir
+
+
+def _table(entries: Sequence[Marked]) -> str:
+    """One line per entry: its marker, then what the document printed there."""
+    return "".join(f"{entry.marker}: {entry.text}".rstrip() + "\n" for entry in entries)
 
 
 def write_redactions(script: Script, directory: Path, variant: str) -> Path:
@@ -49,8 +56,7 @@ def write_redactions(script: Script, directory: Path, variant: str) -> Path:
         rendered = "\n\n".join(_render(utterance) for utterance in section.utterances)
         (redactions_dir / f"{stem}.txt").write_text(f"[section] {section.title}\n\n{rendered}\n")
         if section.footnotes:
-            notes = "\n".join(f"[^{note.ref}]: {note.text}" for note in section.footnotes)
-            (redactions_dir / f"{stem}.unwoven.txt").write_text(notes + "\n")
+            (redactions_dir / f"{stem}.unwoven.txt").write_text(_table(section.footnotes))
     return redactions_dir
 
 
