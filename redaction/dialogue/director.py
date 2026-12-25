@@ -16,6 +16,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -73,6 +74,7 @@ whispered"), a note is still useful only if the words come before that is known.
 """
 
 _LINE = re.compile(r"\s*(\d+)\s+([\w-]+)((?:\s+(?:lang|spoken_in)=[\w-]+)*)\s*(?::\s*(.*))?")
+_I_SAID = re.compile(r"\s*I (said|asked|answered)\b")
 _CODE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]+)*")
 
 
@@ -372,6 +374,7 @@ class Director:
                     known = UNKNOWN
                 label = replace(label, speaker=known)
             labels[number] = label
+        _settle(scene, labels, cast.narrator)
         for at, piece in enumerate(scene.pieces):
             if piece.piece.quoted and scene.first + at not in labels:
                 self.findings.unlabelled.append(f"{title}: {_snippet(piece.piece.text)}")
@@ -383,6 +386,27 @@ class Director:
         partial = self._path.with_suffix(".json.part")
         partial.write_text(json.dumps(self._cache, ensure_ascii=False, indent=1))
         partial.rename(self._path)
+
+
+def _settle(scene: _Scene, labels: dict[int, Label], narrator: str | None) -> None:
+    """Give speech left without a label the one that was plainly meant for it.
+
+    The model sometimes counts one too far and gives Bill the words "Bill
+    said." instead of his line. In a book with quotation marks nobody but the
+    narrator says those, so the label moves back. With no label nearby, "I
+    said" still names whoever is telling the story.
+    """
+    for at, (entry, after) in enumerate(pairwise(scene.pieces)):
+        number = scene.first + at
+        if not entry.piece.quoted or number in labels:
+            continue
+        if after.piece.quoted or after.utterance != entry.utterance:
+            continue
+        misplaced = labels.get(number + 1)
+        if misplaced is not None and misplaced.speaker != NARRATOR:
+            labels[number] = labels.pop(number + 1)
+        elif narrator and _I_SAID.match(after.piece.text):
+            labels[number] = Label(narrator)
 
 
 def _numbered_text(section: ScriptSection, scenes: list[_Scene], only: _Scene | None) -> str:

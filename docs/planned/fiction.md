@@ -1,8 +1,9 @@
 # Spec: fiction — glossed audiobooks, solo or full cast
 
 Status: phase 1 built, except for tracing a page of _Flatland_ through it;
-phase 2's survey and gloss built and run on "Hills Like White Elephants",
-not yet scored on a novel.
+phase 2's survey and gloss built and scored on _The Sun Also Rises_ as
+printed: 99.1% of speakers match PDNC, for $4.77. Not yet tried with the
+quotation marks stripped, or on a novel the model can't have memorised.
 Independent of the other specs in
 `docs/planned/`. Written for handoff to a fresh session — self-contained.
 Facts about speech models were read from their documentation and source on
@@ -136,7 +137,7 @@ declares no licence, so fetch it locally and never commit it.
 2. **Who's who** (per chapter). Which cast entries appear, what each is
    called there ("the tall man" is `holmes`), and who is narrating. Context
    for step 3. Not built: the gloss reads the cast and the whole chapter,
-   which may be enough. Decide after the PDNC score.
+   which was enough for _The Sun Also Rises_.
 3. **Gloss** (per scene). Speaker and delivery together, since both come
    from the same reading of the scene; see below.
 4. **Casting**, for the cast reading only. Choosing a voice needs the
