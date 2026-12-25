@@ -191,8 +191,6 @@ class MonographJob:
         return script
 
     def review(self) -> Review:
-        # Readable after a crash: the near-misses don't exist yet then (the
-        # Elocutor runs after weaving), but the reverted paragraphs do.
         reverted = self._glossator.reverted if self._glossator is not None else []
         return _review(self._near_misses, reverted, self.variant)
 

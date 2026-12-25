@@ -548,9 +548,9 @@ something unverifiable, that's the thing to push back on.
       siglum to scan for in the first place. `lecturer/io.py`'s
       `write_review` writes the result to `redactions/<variant>/review.md`
       — `.md`, not `.txt`, so `read_redactions`'s glob never mistakes it
-      for a section — overwritten every run, even to "nothing to review,"
-      rather than deleted, so a run with a narrower `systems` set can't
-      make an existing review vanish out from under someone reading it.
+      for a section — overwritten by every completed run, even to "nothing
+      to review", and only by those, so it always describes the scripts
+      beside it.
       Verified against two real corpora: Kingsley's
       _Ancient Philosophy, Mystery, and Magic_ (a blob PDF, so its
       Diels-Kranz citations sit in running body text rather than footnotes)
@@ -602,14 +602,9 @@ something unverifiable, that's the thing to push back on.
       predicts a retry will re-bill these). `kinds/monograph.py`'s
       `_review` takes both `near_misses` and `reverted` and renders them as
       two `##` sections in one file rather than two files, since both are
-      the same "look here" posture. Persisted on a crash too, not just
-      success — a `ProviderError` mid-run unwinds past `redact()` entirely
-      before `near_misses` even exists (Elocutor runs after weaving), but a
-      Glossator's own `.reverted` list survives the exception unwind
-      exactly like its usage counters do (see the `_persist_usage`
-      note below), so `_redact_phase`'s `except ProviderError` branch
-      writes `review.md` with `near_misses=[]` and whatever the Glossator
-      collected before the crash, rather than losing it. Verified with a
+      the same "look here" posture. Written on success only: a
+      crashed run writes no scripts, so its review would describe ones that
+      don't exist and replace the one that matches those on disk. Verified with a
       synthetic provider exercising both failure modes plus a genuinely
       faithful success in the same run: exactly the two failures land in
       `reverted` with the right reasons, the successful paragraph is cached

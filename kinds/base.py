@@ -45,9 +45,9 @@ class Job(Protocol):
 
     Building a job spends nothing. ``stale``, ``pending`` and ``estimate``
     say what running it would cost, so the caller can ask first; ``prepare``
-    and ``redact`` are the steps that may bill. ``review`` and ``usage`` stay
-    readable after ``redact`` has raised ``ProviderError``, so that work
-    already paid for is still recorded.
+    and ``redact`` are the steps that may bill. ``usage`` stays readable after
+    ``redact`` has raised ``ProviderError``, so that work already paid for is
+    still recorded; ``review`` describes a finished script.
     """
 
     variant: Variant

@@ -57,13 +57,10 @@ def write_review(review: Review, directory: Path, variant: str) -> Path:
 
     What belongs in it is the kind of text's own business. Named ``.md``, not
     ``.txt``, so ``read_redactions``'s glob never mistakes it for a section.
-    Always overwritten, even to "nothing to review" — never deleted, so a run
-    that errors early can't make an existing review vanish out from under
-    someone reading it. The directory may not exist yet: a first run can fail
-    before anything has been redacted.
+    Overwritten by every completed run, even to "nothing to review", and only
+    by those, so it always describes the scripts beside it.
     """
     review_path = directory / "redactions" / variant / "review.md"
-    review_path.parent.mkdir(parents=True, exist_ok=True)
     review_path.write_text(review.text)
     return review_path
 

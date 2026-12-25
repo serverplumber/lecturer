@@ -103,9 +103,6 @@ def _redact_phase(app, directory: Path, job: Job) -> Script:
         script = job.redact()
     except ProviderError as error:
         _persist_usage(app, directory, job)
-        # Whatever the job found before the crash shouldn't vanish from
-        # review.md, any more than its usage should go unrecorded.
-        write_review(job.review(), directory, variant)
         app.log.error(f"redaction failed: {error} (finished paragraphs are cached)")
         app.exit_code = 1
         raise SystemExit(app.exit_code) from error
