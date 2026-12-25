@@ -1,4 +1,4 @@
-# Spec: fiction — full-cast audiobooks
+# Spec: fiction — glossed audiobooks, solo or full cast
 
 Status: not started, scoped only. Independent of the other specs in
 `docs/planned/`. Written for handoff to a fresh session — self-contained.
@@ -8,26 +8,28 @@ Facts about speech models were read from their documentation and source on
 ## Purpose
 
 Gloss a novel the way the pipeline already glosses a monograph, then
-perform it with a full cast. The gloss is the point. Handing fiction
-straight to a speech model gets either a flat reading or a guess, because
-who is speaking, what they sound like and what is going on under a line all
-have to be understood first, and that takes an LLM.
+perform it, with one narrator or a full cast. The gloss is the point.
+Handing fiction straight to a speech model gets either a flat reading or a
+guess, because who is speaking, what they sound like and what is going on
+under a line all have to be understood first, and that takes an LLM.
 
 Good dialogue makes this unavoidable. It is written with "he said" or with
 nothing at all, and no adverb to say how. The delivery is in the
 situation, not on the page.
 
 It is also the forcing case for making the pipeline handle kinds of text
-other than the monograph, since `redact()` hardcodes the monograph's layers
-today. Technical books, with mathematics and diagrams, are meant to follow.
-Fiction is the cheap way to find out whether a new kind of text can be
-added without disturbing the ones already there, so the boundary matters as
-much as the novels do; see Architecture.
+other than the monograph. Technical books, with mathematics and diagrams,
+are meant to follow. Fiction is the cheap way to find out whether a new
+kind of text can be added without disturbing the ones already there, so the
+boundary matters as much as the novels do; see Architecture.
 
 ## Decisions already made
 
-- **Full cast**, not one narrator shading each character. Distinct voices
-  carry a scene even where the direction is weak.
+- **Two ways to perform a gloss: solo and cast.** Cast gives each character
+  a voice, and distinct voices carry a scene even where the direction is
+  weak. Solo is one narrator shading every character, which is the right
+  reading for many books whose narrator is the main character. Both come
+  from the same gloss.
 - **The who's who is context for the model**, not something spoken. It can
   therefore draw on the whole book; there is no listener to spoil.
 - **Fish Audio's models** are the target engine for fiction. Kokoro stays
@@ -66,8 +68,9 @@ last two are the exam.
    times over. The characters are "the American" and "the girl", so the
    cast list has to accept epithets.
 2. **Hemingway, _The Sun Also Rises_** (1926). Long runs of untagged talk,
-   a real cast, and a first-person narrator who is also a character. In
-   PDNC (below), so the speakers can be scored.
+   a real cast, and a first-person narrator who is also a character, so it
+   is the book to hear both solo and cast. In PDNC (below), so the speakers
+   can be scored.
 3. **Milne, _Winnie-the-Pooh_** (1926). Also in PDNC. The opposite problem:
    the tags are plain, and the voices are everything. An Eeyore who sounds
    like Piglet is a failure anyone can hear. It also has hums to be spoken
@@ -126,21 +129,51 @@ declares no licence, so fetch it locally and never commit it.
    Hand-editable, never regenerated. Two names that may be one person (a
    disguise, a withheld identity) stay separate, with separate voices, and
    the suspicion is noted in the file: one voice for both would reveal the
-   twist.
+   twist. It also suggests a reading; see below.
 2. **Who's who** (per chapter). Which cast entries appear, what each is
    called there ("the tall man" is `holmes`), and who is narrating. Context
    for step 3.
 3. **Gloss** (per scene). Speaker and delivery together, since both come
    from the same reading of the scene; see below.
-4. **Casting.** Choosing a voice needs the understanding in `cast.toml`, so
-   the model matches characters to the available voices, or describes a
-   voice to be made. Code counts lines and shared scenes, reports how many
-   male and female voices the book needs, and lets characters with few
-   lines who never share a scene share a voice. Written to `voices.toml`,
-   hand-editable.
+4. **Casting**, for the cast reading only. Choosing a voice needs the
+   understanding in `cast.toml`, so the model matches characters to the
+   available voices, or describes a voice to be made. Code counts lines and
+   shared scenes, reports how many male and female voices the book needs,
+   and lets characters with few lines who never share a scene share a
+   voice. Written to `voices.toml`, hand-editable.
 
 The voice count comes out of step 4. It can't come first, since it depends
 on knowing who speaks.
+
+### Readings
+
+| Reading | Script | Voices |
+|---|---|---|
+| `book` | `redactions/book/`, no LLM | One, reading plainly |
+| `solo` | `redactions/glossed/` | One, shading each character by the delivery notes |
+| `cast` | `redactions/glossed/` | One per character |
+
+Solo and cast share one script, so the gloss is paid for once and corrected
+once, and a book can have both. The choice is made at `recite`, and the
+audio goes to `audio/solo/` and `audio/cast/`, side by side. Solo needs no
+casting: the narrator's voice is the only one, and the user may name it in
+`voices.toml`.
+
+**A first-person narrator is the character.** In the cast reading, Jake's
+narration and Jake's dialogue share a voice. The who's who says who is
+narrating each chapter, so a book that changes narrators changes voice with
+them.
+
+**The survey suggests a reading**, at the top of `cast.toml`: solo when a
+main character tells the story, cast otherwise. It gives its reason, and
+the line can be edited like any other:
+
+```toml
+reading = "solo" # Jake tells the whole story and is in every scene
+```
+
+`recite` and `publish` follow it unless told otherwise with `--variant`.
+With no gloss there is nothing to follow, and the reading is `book`.
 
 ### The gloss
 
@@ -210,9 +243,10 @@ left out, not guessed from a name.
 The voice must stay the same person across languages. Kokoro breaks this:
 it switches to another speaker for each language it was trained on
 (`_TONGUES` in `kokoro.py`), so an American man ordering in Spanish would
-become a Spanish woman. When an utterance names a speaker, it has to keep
-that character's voice and change only the phonemes, as it already does for
-Latin and Greek.
+become a Spanish woman. Fiction needs a setting, passed in by the type
+so that Kokoro needn't know why, that makes it keep whichever
+voice is reading, the character's or the solo narrator's, and change only
+the phonemes, as it already does for Latin and Greek.
 
 ### What can be checked
 
@@ -275,20 +309,25 @@ its caption, and listed in `review.md`. It is never read out as debris.
 **Engines** see only the script. A type names its default and nothing more;
 otherwise there would be a Kokoro per type.
 
-**The interface** the verbs call, in outline:
+**The interface** the verbs call is `kinds/base.py`. A `TextType` says
+which scripts it can write, what it leaves unspoken and what the published
+comment says. Its `job()` sets up one variant of one book, and the `Job`
+says what it would cost before anything is spent, then redacts, then
+reports. `kinds/monograph.py` is the example to follow. Fiction adds:
 
 | Member | Purpose |
 |---|---|
-| `name` | `monograph` or `fiction` |
-| `variants` | Each with whether it is billed. A billed one is never built implicitly |
+| `readings` | What can be recited, each with the variant it reads |
+| `default_reading(...)` | The reading to use when none is asked for |
+| `voices(...)` | Who speaks each part: the narrator for solo, `voices.toml` for cast |
 | `engine` | The default reciter |
-| `estimate(...)` | The billed passes still to run, priced. Separate, so that the shared spend gate can run before anything is spent |
-| `redact(...)` | Returns the script, the review entries and a summary for the terminal |
-| `skip(title)` | Whether a section is left unspoken by default |
 
-Monographs keep `book`, `glossed` and `verbatim`. Fiction has `book`, one
-narrator reading plainly, and `cast`, the full gloss. `--llm` means the
-type's billed variant, and `--verbatim-notes` is refused for fiction.
+Monographs keep `book`, `glossed` and `verbatim`, each with one reading of
+the same name, so their paths and flags stay as they are. Fiction writes
+`book` and `glossed`, and reads them three ways (see Readings). On
+`redact`, `--llm` means the type's billed variant, and `--verbatim-notes`
+is refused for fiction. On `recite` and `publish`, `--variant` names the
+reading.
 
 **The type is chosen once**, with `extract --type fiction`, and recorded in
 a small hand-editable file in the work dir. With no such file the type is
@@ -297,17 +336,14 @@ a small hand-editable file in the work dir. With no such file the type is
 Keep it plain: parts are modules, a type is a module that calls them, and
 the types are listed in one dictionary. No plugin system.
 
-### What is tangled today
+### Still tangled
 
 | Where | Monograph knowledge in shared code |
 |---|---|
-| `redact()` | Fixed layers, citation systems, bibliography |
-| `_redact_phase` | Picks the variant from the weaver's class; reports footnotes |
-| `_ensure_redactions` | Refuses `glossed` by name |
-| `Redact` controller | `--llm` builds a `Glossator`; `--verbatim-notes` |
+| `Redact` controller | `--verbatim-notes` and `--interpret`, which mean nothing to fiction |
+| `draft-classical`, `promote-classical` | Offered whatever the type |
 | `estimate.py`, `providers.py` | Priced around `Glossator`; holds its response schema |
-| `io.py` | `review.md`'s sections are citations and reverted paragraphs |
-| `recitation/__init__.py` | `APPARATUS`, and the "author's own voice" tag |
+| `io.py`, `_extract_phase` | Write and count footnotes |
 
 Out of `Glossator`, for sharing: the write-through cache, the kept rejects,
 the usage counters and the spend gate. Every billed pass goes through the
@@ -458,19 +494,20 @@ to the pipeline only if the count warrants it.
 
 ## Phases
 
-1. **The boundary.** No LLM and no new engine.
+The monograph already sits behind `kinds/`, with its output unchanged, so
+phase 1 starts from there.
 
-    1. Take the monograph regression baseline (see Reference). It only
-       shows that monographs still come out the same. Fiction has nothing
-       to be compared with yet, and builds its own from the benchmarks.
-    2. Separate the monograph from the shared code, with no change in
-       behaviour.
-    3. Extend the script format.
-    4. Generalise the marker table, holding footnotes and scene breaks. A
+1. **The boundary.** No LLM and no new engine. Compare monographs with a
+   regression baseline throughout (see Reference). It only shows that they
+   still come out the same. Fiction has nothing to be compared with yet,
+   and builds its own from the benchmarks.
+
+    1. Extend the script format.
+    2. Generalise the marker table, holding footnotes and scene breaks. A
        type that doesn't use scene breaks puts back what was printed.
-    5. Add `fiction` with only its `book` variant.
+    3. Add `fiction` with only its `book` variant.
 
-   Done when monographs redact to identical files, and step 5 needed no
+   Done when monographs redact to identical files, and step 3 needed no
    edit to monograph code and no branch on the type in shared code. If it
    did, the boundary is in the wrong place. Before settling the interface,
    trace a page of _Flatland_ with a diagram, and one with an equation from
@@ -492,14 +529,16 @@ to the pipeline only if the count warrants it.
    repeat with S2-Pro. Include two or three regional accents from the voice
    collections over a full page, to hear whether they drift.
 
-4. **Fish reciter and casting.** _The Sun Also Rises_ end to end, then
+4. **Fish reciter and casting.** _The Sun Also Rises_ end to end, solo and
+   cast, to hear whether the suggested reading is the better one. Then
    _Winnie-the-Pooh_, where the casting is the test. Then _Flatland_, which
    needs extraction to mark figures.
 
 5. **The exam.** _Stella Maris_, then Welsh.
 
 Kokoro can speak the speaker half at any point after phase 2, which is
-enough to hear a wrong attribution but not to judge delivery.
+enough to hear a wrong attribution but not to judge delivery. That takes
+the cast reading: in solo, a wrong speaker is hard to hear.
 
 ## Non-goals
 
@@ -620,9 +659,9 @@ model for both, going by its tokenizer code; that is untested.
 1. **Can Fish act on a sentence of direction,** or does the reciter have to
    boil it down to a word or two? Its documentation lists short tags and
    says free-form ones work.
-2. **Does a first-person narrator share a voice with the character?** Jake
-   both narrates and speaks in _The Sun Also Rises_; the narrator of _Pooh_
-   talks to Christopher Robin.
+2. **Is the narrator of _Pooh_ a character?** He tells the stories to
+   Christopher Robin and talks with him, but takes no part in them. A true
+   first-person narrator is settled: see Readings.
 3. **Can any available voice carry Scots?** Untested. The accent could come
    from the reference clip, the spelling, or IPA.
 4. **What speaker accuracy is good enough?** Set it after the first PDNC
