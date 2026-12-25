@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from extraction import Extraction, UnsupportedFormatError, extract, read_metadata
-from kinds import Job, TextType, billed_variant, load_type, variant_named
+from kinds import Job, KindError, TextType, load_type, variant_named
 from lecturer.figures import FIGURES, FiguresError, settle_figures
 from lecturer.io import (
     ScriptError,
@@ -74,7 +74,7 @@ def _extract_phase(app, directory: Path, document: Path | None) -> Extraction | 
         return None
     try:
         extraction, figures = settle_figures(extraction, directory, load_type(directory).skip)
-    except FiguresError as error:
+    except (FiguresError, KindError) as error:
         app.log.error(str(error))
         app.exit_code = 1
         return None
@@ -238,7 +238,13 @@ def _ensure_redactions(app, directory: Path) -> Script | None:
         return None
     if script is not None:
         return script
-    if variant == billed_variant(kind).name:
+    try:
+        wanted = variant_named(kind, variant)
+    except KindError as error:
+        app.log.error(str(error))
+        app.exit_code = 1
+        return None
+    if wanted.billed:
         app.log.error(
             f"no {variant} redactions in {directory}, and glossing is never "
             f"implicit (billed): run `lecturer redact -o {directory} --llm` first"
@@ -252,7 +258,7 @@ def _ensure_redactions(app, directory: Path) -> Script | None:
     job = kind.job(
         extraction,
         directory,
-        variant_named(kind, variant),
+        wanted,
         elocution_dir=_elocution_dir(app),
         log=app.log.info,
     )

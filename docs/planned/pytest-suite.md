@@ -10,7 +10,7 @@ The `lecturer.py` → `lecturer/` package split (one cement `Controller` per
 verb under `lecturer/controllers/`, plus
 `workdir.py`/`io.py`/`phases.py`/`arguments.py`/`main.py` — see
 `CLAUDE.md`'s `## Layout`) was verified by hand: `uv run lecturer --help`,
-`--help` for each of the 8 verbs, and two real dry runs (`estimate-gloss`,
+`--help` for each of the 10 verbs, and two real dry runs (`estimate-gloss`,
 `extract`) against an existing work dir. That's real verification but not
 repeatable — it doesn't run in CI (there isn't one yet, but a test suite is
 a prerequisite either way) and won't catch a regression the next time
@@ -19,7 +19,7 @@ someone touches a controller or `phases.py`.
 Scope of this spec, per the user's own split of the problem:
 
 1. CLI-level tests replacing the by-hand `--help` sweep over the app and
-   all 8 verbs, plus something standing in for the two real dry runs.
+   all 10 verbs, plus something standing in for the two real dry runs.
 2. Unit tests for `lecturer.workdir.prepare_workdir` and
    `lecturer.workdir._reconcile` (`lecturer/workdir.py:34` and `:56`) —
    directory creation and the `working_text` symlink. The user called these

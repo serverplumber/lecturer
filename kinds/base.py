@@ -16,6 +16,10 @@ from redaction import Estimate, Provider, Script
 from redaction.usage import UsageRecord
 
 
+class KindError(ValueError):
+    """Something was asked of a kind of text that it doesn't do."""
+
+
 @dataclass(frozen=True)
 class Variant:
     """One script a kind can write, into ``redactions/<name>/``.
@@ -99,10 +103,14 @@ class TextType(Protocol):
         llm: Provider | None = None,
         tagger: Provider | None = None,
         elocution_dir: Path | None = None,
+        skip: Callable[[str], bool] | None = None,
         log: Callable[[str], None] = lambda message: None,
     ) -> Job:
         """Set up ``variant``. A billed one needs ``llm``; ``tagger`` is the
         cheap model that marks language switches, if that was asked for.
+        ``skip`` names the sections a billed variant is not to spend on, when
+        only some were asked for; the script still covers the whole book.
+        Raises ``KindError`` for an option this kind has no use for.
         """
         ...
 
@@ -113,9 +121,16 @@ class TextType(Protocol):
 
 def billed_variant(kind: TextType) -> Variant:
     """The variant ``--llm`` means."""
-    return next(variant for variant in kind.variants if variant.billed)
+    for variant in kind.variants:
+        if variant.billed:
+            return variant
+    raise KindError(f"no variant of {kind.name} uses a model yet")
 
 
 def variant_named(kind: TextType, name: str) -> Variant:
-    """The variant called ``name``, or the default if the kind has no such one."""
-    return next((variant for variant in kind.variants if variant.name == name), kind.default)
+    """The variant called ``name``."""
+    for variant in kind.variants:
+        if variant.name == name:
+            return variant
+    names = ", ".join(variant.name for variant in kind.variants)
+    raise KindError(f"{kind.name} has no {name} variant (it has: {names})")

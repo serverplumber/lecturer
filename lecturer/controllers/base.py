@@ -18,7 +18,7 @@ class Base(Controller):
     class Meta:
         label = "base"
         description = (
-            "Turn monographs into audiobooks. The pipeline is four ordered steps, "
+            "Turn books into audiobooks. The pipeline is four ordered steps, "
             "numbered 1-4 below (extract -> redact -> recite -> publish), each "
             "reading the previous step's files from the work dir; bare `lecturer "
             "-o DIR` runs all four with default settings. The other verbs "

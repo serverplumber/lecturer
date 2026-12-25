@@ -103,6 +103,7 @@ class Estimate:
     provider_label: str
     model: str
     remaining_paragraphs: int
+    unit: str = "annotated paragraph"  # what is being counted
     total_input_tokens: int = 0  # priced or not — always known from count_tokens
     chapters: list[ChapterEstimate] = field(default_factory=list)
     input_dollars: float | None = None
@@ -375,20 +376,20 @@ def render_estimate(estimate: Estimate) -> str:
                 )
             return sentence
         return (
-            "Nothing left to gloss — every annotated paragraph in this book is already "
+            f"Nothing left to gloss — every {estimate.unit} asked for is already "
             "cached, so redact --llm would spend nothing on a run right now."
         )
     chapters = len(estimate.chapters)
-    paragraph_word = "paragraph" if estimate.remaining_paragraphs == 1 else "paragraphs"
+    counted = estimate.unit if estimate.remaining_paragraphs == 1 else f"{estimate.unit}s"
     sentences = [
         f"Estimated cost to gloss the remaining {chapters} "
         f"chapter{'s' if chapters != 1 else ''} "
-        f"(about {estimate.remaining_paragraphs} {paragraph_word}) on {estimate.model}:"
+        f"(about {estimate.remaining_paragraphs} {counted}) on {estimate.model}:"
     ]
     if estimate.total_dollars is not None:
         sentences.append(
-            f"around ${estimate.total_dollars:.2f}, based on real per-paragraph output "
-            f"sizes measured from {estimate.output_basis}."
+            f"around ${estimate.total_dollars:.2f}, based on the real size of the answers, "
+            f"measured from {estimate.output_basis}."
         )
     elif estimate.input_dollars is not None:
         sentences.append(

@@ -1,6 +1,9 @@
 # Spec: fiction — glossed audiobooks, solo or full cast
 
-Status: not started, scoped only. Independent of the other specs in
+Status: phase 1 built, except for tracing a page of _Flatland_ through it;
+phase 2's survey and gloss built and run on "Hills Like White Elephants",
+not yet scored on a novel.
+Independent of the other specs in
 `docs/planned/`. Written for handoff to a fresh session — self-contained.
 Facts about speech models were read from their documentation and source on
 2026-12-24; nothing has been run or listened to yet.
@@ -122,17 +125,18 @@ declares no licence, so fetch it locally and never commit it.
 
 ## Pipeline
 
-1. **Survey** (one call over the whole book). Drafts `synopsis.txt`, as
-   today, and `cast.toml`: id, name or epithet, aliases, gender, age,
-   the languages they speak and their accent in each, what the person is
-   like, and how that should sound.
-   Hand-editable, never regenerated. Two names that may be one person (a
-   disguise, a withheld identity) stay separate, with separate voices, and
-   the suspicion is noted in the file: one voice for both would reveal the
-   twist. It also suggests a reading; see below.
+1. **Survey** (one call over the whole book). Built, as `draft-cast`.
+   Drafts `cast.toml`: a synopsis, then id, name or epithet, aliases,
+   gender, age, the languages they speak and their accent in each, what the
+   person is like, and how that should sound. Hand-editable, never
+   regenerated. Two names that may be one person (a disguise, a withheld
+   identity) stay separate, with separate voices, and the suspicion is
+   noted in the file: one voice for both would reveal the twist. It also
+   suggests a reading; see below.
 2. **Who's who** (per chapter). Which cast entries appear, what each is
    called there ("the tall man" is `holmes`), and who is narrating. Context
-   for step 3.
+   for step 3. Not built: the gloss reads the cast and the whole chapter,
+   which may be enough. Decide after the PDNC score.
 3. **Gloss** (per scene). Speaker and delivery together, since both come
    from the same reading of the scene; see below.
 4. **Casting**, for the cast reading only. Choosing a voice needs the
@@ -180,11 +184,14 @@ With no gloss there is nothing to follow, and the reading is `book`.
 A scene is whatever the author marks off: a chapter, or a stretch between
 breaks inside one. A chapter with no breaks is one scene.
 
-The counterpart of `Glossator`: the synopsis, the cast, the who's who and
-the full chapter as a cached prefix, then one scene at a time. For each
-stretch of the scene the model returns:
+Built, in `redaction/dialogue/`. The synopsis, the cast and the full
+chapter as a cached prefix, then one scene at a time. Code cuts the text
+into numbered pieces wherever speech starts or stops, and the model returns
+only labels for the numbers, never the words. It can't change the author's
+text, and it costs less, since writing is the expensive half. For each
+piece it returns:
 
-- the paragraph number and the words, verbatim
+- its number
 - the speaker: a cast id, `narrator` or `unknown`
 - the language, where it isn't the book's own, and the language being
   spoken where the author has translated it
@@ -209,8 +216,7 @@ of speed.
 Two separate facts, kept in two places:
 
 - **What language the words are in** belongs to the stretch of text. The
-  gloss returns it (`lang`, which `Utterance` already has), splitting a
-  line where the speaker switches in the middle.
+  gloss returns it (`lang`, which `Utterance` already has).
 - **How this person sounds in that language** belongs to the character.
   `cast.toml` lists each language they speak, with an accent for each:
 
@@ -252,7 +258,7 @@ the phonemes, as it already does for Latin and Greek.
 
 | Claim | Check |
 |---|---|
-| The words are the author's | Always. Code finds each stretch in the source, in order, and the audio is made from the source, not the model's copy |
+| The words are the author's | Nothing to check: the model never sends any |
 | The speaker exists | The id must be in `cast.toml` |
 | The speaker is right | Against an explicit tag where there is one. In a two-hander, against alternation |
 | Unmarked words are speech at all | None per line; measured on the benchmarks |
@@ -260,9 +266,13 @@ the phonemes, as it already does for Latin and Greek.
 | The accent is right | None. Read off `cast.toml` |
 | The delivery is right | None. It is an interpretation |
 
-A stretch that isn't found verbatim (same whitespace tolerance as
-`gloss.py`'s `_letters`) rejects the scene's response. It is kept, the
-scene falls back to the narrator, and `review.md` lists it.
+A quoted piece with no label goes to the narrator, and `review.md` lists it
+beside the lines whose speaker is unknown or isn't in the cast.
+
+Two limits of cutting by code. A line that changes language in the middle
+gets one language. In a book with no quotation marks the pieces are
+sentences, so one holding both speech and narration ("Yeah, he said") goes
+whole to whoever is labelled.
 
 The last row departs from this project's rule that the model does only
 checkable work, but not without precedent: `Glossator`'s digressions are
@@ -286,19 +296,18 @@ the text and an entry in a table. Scene breaks, figures and equations join
 the same table, each entry with its kind and its original content. A marker
 can sit in the middle of a sentence, which an equation needs. Extraction
 looks for every kind in every book, whatever the type, and marks them
-without judging them. A type with no use for one puts back what was printed.
+without judging them. A type with no use for one puts back what was
+printed.
 
 Scene breaks are found from printed ornaments, drawn rules and, in EPUBs,
 layout: a gap followed by a paragraph without the usual indent, read from
 the stylesheet. `extraction/gaps.py` lists what it misses.
 
 Pictures in EPUBs are lifted out into the work dir's `figures/`, each once,
-with the sentences it appears in. Someone who can see it, or a model, writes
-what to say in its place or drops in a recording. A picture that is only a
-divider is flagged as a scene break, by code or by hand. Still to do:
-speaking the answers, and pictures in PDFs. Fiction needs its own list of
-sections to skip: novels are full of half titles and "also by" pages, which
-the monograph's list doesn't name.
+with the sentences it appears in. Someone who can see it, or a model,
+writes what to say in its place or drops in a recording. A picture that is
+only a divider is flagged as a scene break, by code or by hand. Still to
+do: speaking the answers, and pictures in PDFs.
 
 **A part** handles one kind of content: it interprets it, offers ways of
 speaking it, checks the result and says what belongs in `review.md`. The
@@ -517,7 +526,7 @@ phase 1 starts from there.
     1. Done: extend the script format.
     2. Done: generalise the marker table, holding footnotes and scene
        breaks.
-    3. Add `fiction` with only its `book` variant.
+    3. Done: add `fiction` with only its `book` variant.
 
    Done when monographs redact to identical files, and step 3 needed no
    edit to monograph code and no branch on the type in shared code. If it
@@ -525,8 +534,9 @@ phase 1 starts from there.
    trace a page of _Flatland_ with a diagram, and one with an equation from
    any technical book, through it on paper.
 
-2. **Survey, who's who, gloss.** PDNC's novels are plain text, so this
-   needs a `.txt` extractor; only `.epub` and `.pdf` are registered today.
+2. **Survey, gloss, score.** PDNC's text of _Pooh_ matches our EPUB closely
+   and _The Sun Also Rises_ looks close, so those are scored from the
+   EPUBs, with no `.txt` extractor.
    "Hills Like White Elephants" first: check the turns, and read the
    delivery notes on the page before any audio exists. If they aren't what
    a good director would say, no speech engine will rescue them. Then score

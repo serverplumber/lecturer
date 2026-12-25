@@ -24,7 +24,7 @@ import numpy as np
 from kokoro_onnx import SAMPLE_RATE, Kokoro
 
 from recitation.lexicon import Lexicon
-from redaction import Utterance
+from redaction import Utterance, point
 
 _RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 _MODEL = "kokoro-v1.0.onnx"
@@ -47,6 +47,7 @@ _TONGUES: dict[str, tuple[str, str | None]] = {
     "hi": ("hi", "hf_alpha"),
     "la": ("it", None),
     "grc": ("el", None),
+    "el": ("el", None),
 }
 
 # Kokoro synthesises at most 510 phonemes at a go; fed more, kokoro-onnx
@@ -99,19 +100,22 @@ class KokoroReciter:
         return np.average(styles, axis=0, weights=factors).astype(np.float32)
 
     def utter(self, utterance: Utterance) -> np.ndarray | None:
+        text = utterance.text
         if utterance.lang == "en":
+            # Kinds that point their own scripts pass through here unchanged.
+            text = point(text)
             lang, voice = self._lang, self._voice
         elif utterance.lang in _TONGUES:
             # transliteration-aware routing lives in _route (el falls back to
             # English on Latin script, so those read by Italian rules)
-            lang = self._route(utterance.lang, utterance.text)
+            lang = self._route(utterance.lang, text)
             voice = _TONGUES[utterance.lang][1] or self._voice
         else:
             self.skipped[utterance.lang] += 1
             return None
         gap = np.zeros(int(_CHUNK_GAP * self.sample_rate), dtype=np.float32)
         pieces: list[np.ndarray] = []
-        for chunk in _chunks(utterance.text):
+        for chunk in _chunks(text):
             samples = self._synthesise(chunk, lang, voice)
             if pieces:
                 pieces.append(gap)

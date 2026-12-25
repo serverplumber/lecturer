@@ -2,6 +2,7 @@ from pathlib import Path
 
 from cement import Controller
 
+from kinds import KINDS, TYPE_FILE, KindError, load_type, record_type
 from lecturer.arguments import _OUTPUT_ARGUMENT
 from lecturer.phases import _extract_phase
 from lecturer.workdir import WORKING_TEXT, _reconcile, slugify
@@ -19,9 +20,18 @@ class Extract(Controller):
             (
                 ["document"],
                 {
-                    "help": "path to the monograph (epub, pdf, ...); optional when "
+                    "help": "path to the book (epub, pdf, ...); optional when "
                     "the work dir already has a working_text",
                     "nargs": "?",
+                },
+            ),
+            (
+                ["--type"],
+                {
+                    "help": "what kind of text it is (default: monograph); remembered in "
+                    f"the work dir's {TYPE_FILE}, so it is only needed once",
+                    "dest": "type",
+                    "choices": sorted(KINDS),
                 },
             ),
         ]
@@ -45,4 +55,18 @@ class Extract(Controller):
         directory = Path(self.app.pargs.output or slugify(document.stem))
         if not _reconcile(self.app, document, directory):
             return
+        if self.app.pargs.type:
+            self._record_type(directory, self.app.pargs.type)
         _extract_phase(self.app, directory, document)
+
+    def _record_type(self, directory: Path, name: str) -> None:
+        try:
+            before = load_type(directory).name
+        except KindError:  # a damaged file, about to be replaced
+            before = None
+        record_type(directory, name)
+        if before != name and any((directory / "redactions").glob("*/*.txt")):
+            self.app.log.warning(
+                f"the scripts in {directory / 'redactions'} were made for another kind of "
+                f"text: run `lecturer redact -o {directory}` to replace them"
+            )

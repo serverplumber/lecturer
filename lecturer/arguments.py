@@ -68,3 +68,26 @@ _PROVIDER_ARGUMENTS = [
         },
     ),
 ]
+
+_SPENDING_ARGUMENTS = [
+    (
+        ["--budget"],
+        {
+            "help": "refuse to run --llm if the estimated cost exceeds this many "
+            "dollars (checked against whatever part of the estimate is actually "
+            "priced; a hard ceiling, not overridden by --yes)",
+            "dest": "budget",
+            "metavar": "DOLLARS",
+            "type": float,
+        },
+    ),
+    (
+        ["--yes"],
+        {
+            "help": "skip the interactive confirmation before --llm spends "
+            "anything (for scripted/non-interactive runs); --budget still applies",
+            "action": "store_true",
+            "dest": "yes",
+        },
+    ),
+]

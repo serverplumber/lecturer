@@ -4,8 +4,8 @@ Which layers run, and in what order, is each kind of text's own business: see
 ``kinds/``.
 """
 
-from redaction.base import Manner, Pause, Redactor, Script, ScriptSection, Utterance
-from redaction.cantillation import Cantillator
+from redaction.base import ANCHOR, Manner, Pause, Redactor, Script, ScriptSection, Utterance
+from redaction.cantillation import Cantillator, point
 from redaction.elocution import (
     BARE_AUTHORS,
     Elocutor,
@@ -36,6 +36,7 @@ from redaction.tongues import LanguageTagger
 from redaction.weave import FootnoteWeaver, NoteDropper
 
 __all__ = [
+    "ANCHOR",
     "BARE_AUTHORS",
     "DEFAULT_MODELS",
     "PROVIDERS",
@@ -66,6 +67,7 @@ __all__ = [
     "ensure_synopsis",
     "estimate_gloss_cost",
     "find_notation",
+    "point",
     "price_tokens",
     "render_estimate",
 ]

@@ -73,7 +73,7 @@ class Cantillator:
                 ScriptSection(
                     title=section.title,
                     utterances=[
-                        replace(u, text=_point(u.text)) if u.lang == "en" else u
+                        replace(u, text=point(u.text)) if u.lang == "en" else u
                         for u in section.utterances
                     ],
                     footnotes=section.footnotes,
@@ -83,8 +83,11 @@ class Cantillator:
         )
 
 
-def _point(text: str) -> str:
-    """Insert breath commas into stretches that outrun a breath."""
+def point(text: str) -> str:
+    """Insert breath commas into stretches that outrun a breath.
+
+    Text already pointed comes back unchanged.
+    """
     candidates = []
     for match in _MARKERS.finditer(text):
         preceding = text[: match.start()].rsplit(None, 1)

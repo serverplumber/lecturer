@@ -25,11 +25,12 @@ from redaction import Manner, Pause, Script, Utterance
 __all__ = ["KokoroReciter", "Lexicon", "Reciter", "draft", "publish", "recite"]
 
 # Breathing room between utterances, in seconds: a paragraph break gets a
-# proper pause, the pivot into or out of an aside a shorter one, and a line
-# of dialogue and its "he said" barely any.
+# proper pause and a change of scene a long one, the pivot into or out of an
+# aside a shorter one, and a line of dialogue and its "he said" barely any.
 _PARAGRAPH_PAUSE = 0.6
 _DIGRESSION_PAUSE = 0.35
 _SHORT_PAUSE = 0.15
+_SCENE_PAUSE = 2.0
 
 
 class Reciter(Protocol):
@@ -67,7 +68,7 @@ def recite(
     audio_dir.mkdir(parents=True, exist_ok=True)
     for index, section in enumerate(script.sections, start=1):
         if skip(section.title):
-            log(f"skipping '{section.title}' (apparatus; --sections overrides)")
+            log(f"skipping '{section.title}' (--sections overrides)")
             continue
         path = audio_dir / f"{stem(index, section.title)}.wav"
         sig_path = path.with_suffix(".sig")
@@ -141,6 +142,8 @@ def _performance(utterance: Utterance) -> list[dict[str, str]]:
 def _pause(before: Utterance, after: Utterance, sample_rate: int) -> np.ndarray:
     if after.pause is Pause.SHORT:
         seconds = _SHORT_PAUSE
+    elif after.pause is Pause.LONG:
+        seconds = _SCENE_PAUSE
     elif Manner.DIGRESSION in (before.manner, after.manner):
         seconds = _DIGRESSION_PAUSE
     else:

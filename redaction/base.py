@@ -30,6 +30,7 @@ class Pause(StrEnum):
     """How an utterance follows the one before, when not by the usual gap."""
 
     SHORT = "short"  # the same paragraph: a line of dialogue and its "he said"
+    LONG = "long"  # a change of scene
 
 
 @dataclass

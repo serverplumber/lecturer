@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from extraction import Extraction, Figure, SceneBreak
-from kinds.base import Review, Variant
+from kinds.base import KindError, Review, Variant
 from redaction import (
     BARE_AUTHORS,
     Cantillator,
@@ -74,8 +74,11 @@ class Monograph:
         llm: Provider | None = None,
         tagger: Provider | None = None,
         elocution_dir: Path | None = None,
+        skip: Callable[[str], bool] | None = None,
         log: Callable[[str], None] = lambda message: None,
     ) -> "MonographJob":
+        if skip is not None:
+            raise KindError("a monograph can't be glossed in part yet; leave out --sections")
         return MonographJob(extraction, directory, variant, llm, tagger, elocution_dir, log)
 
     def skip(self, title: str) -> bool:

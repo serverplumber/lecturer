@@ -52,11 +52,17 @@ something unverifiable, that's the thing to push back on.
   interface: a `TextType` (its variants, which sections go unspoken, the
   published comment tag) sets up a `Job` for one variant of one book, and
   the job says what it would cost before it does anything billed.
-  `monograph.py` is the only kind so far: the redactional layers and their
-  order, how `book`, `glossed` and `verbatim` treat footnotes, and what
-  goes into `review.md`. `load_type` finds a work dir's kind. Kinds never
-  import each other; what they share stays in the packages below. Fiction
-  is next: `docs/planned/fiction.md`.
+  `monograph.py`: the redactional layers and their order, how `book`,
+  `glossed` and `verbatim` treat footnotes, and what goes into `review.md`.
+  `fiction.py`: `book` is one narrator and no model; `glossed` adds who
+  speaks each line and how (see `redaction/dialogue/`). Scene breaks
+  become long pauses, notes are read in place, and pictures are left out and
+  listed in `review.md`. It leaves out `SeamMender` and `Elocutor`, which
+  damage dialogue; the rest is planned in `docs/planned/fiction.md`.
+  `extract --type fiction` records the kind in the work dir's `type.toml`;
+  without that file it is a monograph. Asking a kind for something it
+  doesn't do raises `KindError`. Kinds never import each other; what they
+  share stays in the packages below.
 
 - `extraction/` — strategy-pattern extractors (epub, pdf) producing
   `Section`s of running text with markers, and a table (`Section.marked`)
@@ -257,6 +263,19 @@ something unverifiable, that's the thing to push back on.
   with one meaning gets a reading; one with several ("G²", a power or an
   edition) gets a `note` and no reading, which the lexicon ignores until
   someone fills it in. No model is involved.
+
+- `redaction/dialogue/` finds who speaks each line of a story, and how.
+  `pieces.py` cuts paragraphs where speech starts and stops, by the book's
+  own quotation marks (by sentence if it has none), and numbers the pieces.
+  `director.py` shows the model a scene at a time and gets back labels for
+  the numbers, never words: the script is built from our own pieces, so
+  there is no faithfulness check because there is nothing to check. Lines
+  with no speaker, or one not in the cast, go to `review.md`. `cast.py`
+  holds the cast, drafted once by `draft-cast` from the whole text and then
+  hand-edited: `cast.toml` for a novel, `cast/*.toml` for a collection
+  (`--stories`), each naming its `section`. Labels are cached per scene in
+  `gloss_cache.json` without the cast in the key, so editing the cast is
+  free; keep a renamed character's old id as an alias.
 
 - **Citation dictation**, in `redaction/elocution/` — inline scholarly
   citations ("1 Cor 10:2–4", "Or. 32.9.6–10") are author's-own-prose, not
@@ -771,6 +790,12 @@ Everything routine is in the `justfile`:
   own `classical_sigla.toml` sigla, then graduate one into the shared canon
   — see `docs/classical-sigla.md`). Verbs resolve their own dependencies:
   free phases run on demand, glossing never runs implicitly.
+- `draft-cast -o <dir>` — fiction only: reads the whole story once with the
+  model, writes the cast and stops for review. `redact --llm` refuses to
+  start without it. `--sections` on `redact --llm` and `estimate-gloss`
+  limits what is billed (fiction only); the script still covers the book,
+  and `review.md` lists what isn't glossed. Its spending goes to
+  `cast_usage.jsonl`.
 - `estimate-gloss -o <dir>` — what a `redact --llm` run would still cost,
   spending nothing; `redact --llm` is gated on the same estimate. See
   Glossing cost and caching below.
@@ -1022,7 +1047,7 @@ Scoped work not yet started lives in `docs/planned/`, one self-contained
 spec per file, deleted once it's settled:
 
 - `pytest-suite.md` — no `tests/` directory yet. CLI smoke tests standing
-  in for what is currently checked by hand (`--help` for the app and all 8
+  in for what is currently checked by hand (`--help` for the app and all 10
   verbs, plus real `estimate-gloss` and `extract` dry runs against an
   existing work dir), and unit tests for `lecturer.workdir.prepare_workdir`
   and `_reconcile` (directory creation, the `working_text` symlink).

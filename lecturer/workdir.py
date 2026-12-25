@@ -8,6 +8,8 @@ import re
 import shutil
 from pathlib import Path
 
+from kinds import TYPE_FILE, KindError, load_type
+
 WORKING_TEXT = "working_text"
 
 
@@ -72,8 +74,8 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
     print(
         f"{directory} currently holds '{existing.name}';\n"
         f"replacing it with '{document.name}' rebuilds everything: "
-        "sections/, redactions/, and audio/ will be removed\n"
-        "(caches, figures/ and lexicon.json are kept — delete them yourself if they "
+        f"sections/, redactions/, audio/ and {TYPE_FILE} will be removed\n"
+        "(caches, casts, figures/ and lexicon.json are kept — delete them yourself if they "
         "belong to the old book)."
     )
     try:
@@ -86,6 +88,7 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
         return False
     for derived in ("sections", "redactions", "audio"):
         shutil.rmtree(directory / derived, ignore_errors=True)
+    (directory / TYPE_FILE).unlink(missing_ok=True)
     existing.unlink(missing_ok=True)
     link.unlink(missing_ok=True)
     return True
@@ -102,6 +105,12 @@ def _existing_workdir(app) -> Path | None:
             f"no {WORKING_TEXT} in {directory}: run `lecturer extract -o "
             f"{directory} <document>` first"
         )
+        app.exit_code = 1
+        return None
+    try:
+        load_type(directory)
+    except KindError as error:
+        app.log.error(str(error))
         app.exit_code = 1
         return None
     return directory

@@ -16,8 +16,9 @@ and sentence punctuation stay with the host language.
 """
 
 import unicodedata
+from dataclasses import replace
 
-from redaction.base import Script, ScriptSection, Utterance
+from redaction.base import Pause, Script, ScriptSection, Utterance
 
 # Codepoint ranges per script, mapped to the language a scholarly monograph
 # most plausibly quotes in that script.
@@ -39,6 +40,17 @@ _CONNECTORS = set(" \u00a0\u200b,;\u00b7\u2014\u2013-'\u2019")
 
 
 class LanguageTagger:
+    """Split utterances at a change of writing system.
+
+    ``relabel`` corrects the scholarly guess for other kinds of text, such as
+    ``{"grc": "el"}`` where Greek script means Modern Greek. ``seam`` is the
+    pause between the parts of a split utterance, if not the usual gap.
+    """
+
+    def __init__(self, relabel: dict[str, str] | None = None, seam: Pause | None = None) -> None:
+        self._relabel = relabel or {}
+        self._seam = seam
+
     def redact(self, script: Script) -> Script:
         return Script(
             sections=[
@@ -47,13 +59,18 @@ class LanguageTagger:
                     utterances=[
                         tagged
                         for utterance in section.utterances
-                        for tagged in _tag_utterance(utterance)
+                        for tagged in self._tag(utterance)
                     ],
                     footnotes=section.footnotes,
                 )
                 for section in script.sections
             ]
         )
+
+    def _tag(self, utterance: Utterance) -> list[Utterance]:
+        first, *rest = _tag_utterance(utterance)
+        parts = [first, *(replace(part, pause=self._seam) for part in rest)]
+        return [replace(part, lang=self._relabel.get(part.lang, part.lang)) for part in parts]
 
 
 def _tag_utterance(utterance: Utterance) -> list[Utterance]:
