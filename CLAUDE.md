@@ -753,6 +753,16 @@ something unverifiable, that's the thing to push back on.
   translated therefore has their own accent in English. A collection's
   stories share one `voices.toml`, so there it refuses.
 
+- `find-readers` — builds that catalogue (`recitation/scouting.py`), adding to
+  it and never changing who is there. From LibriTTS-R (English) and MLS
+  (French, Spanish, Italian, German), and, since both number people as
+  LibriVox does, whoever recorded in both: `also` in the catalogue, whose two
+  clips are joined when fetched, and whose second language is what `audition`
+  changes when asked for another sample. MLS is 13 to 29 GB a language, but
+  the index of each file says who is speaking, and only that is read. Its
+  transcripts have no punctuation. Having recorded in a language isn't being
+  native in it: `speaks` is only ever set by a listener.
+
 - `audition -o <dir>` — novels only, free: choosing the main voices by ear
   (`lecturer/controllers/audition.py`). Records five readers saying two of
   each main character's own lines, while the listener is already hearing the

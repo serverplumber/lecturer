@@ -354,7 +354,6 @@ this time.
 - A take that repeats a phrase passes every check if its length is plausible.
 - There is no way to say "use this take" for one line.
 - Published files don't say that the voices are synthetic.
-- The catalogue of readers is user data, and nothing here builds one.
 - `ffmpeg` fails to start where `LD_LIBRARY_PATH` holds the libraries of the
   project's Python environment, which would stop `publish` making an `.m4b`.
 

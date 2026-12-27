@@ -76,7 +76,7 @@ def engage(
     if reader.tongue != "en":
         table["reads"] = reader.tongue
     table["clip"] = f"clips/{reader.id}.wav"
-    table["text"] = reader.text
+    table["text"] = reader.words
     if avoid:
         table["avoid"] = True
     if not document:

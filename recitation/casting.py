@@ -17,6 +17,7 @@ import io
 import json
 import re
 import shutil
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -29,14 +30,23 @@ from pathlib import Path
 import numpy as np
 import soundfile
 
-SOURCE = "LibriTTS-R"
-# The user's own, and no part of Lecturer: a list of ``Reader``s.
+# The user's own, and no part of Lecturer: built by ``find-readers``.
 CATALOGUE = Path.home() / ".local" / "share" / "lecturer" / "readers.json"
-_ROWS = "https://datasets-server.huggingface.co/rows"
+_SITE = "https://datasets-server.huggingface.co"
+_ROWS = f"{_SITE}/rows"
 _DATASET = "parler-tts/libritts_r_filtered"
-_MLS = "facebook/multilingual_librispeech"
-_MLS_NAMES = {"fr": "french", "es": "spanish", "it": "italian", "de": "german"}
-_TRIES = 6
+MLS = "facebook/multilingual_librispeech"
+MLS_NAMES = {"fr": "french", "es": "spanish", "it": "italian", "de": "german"}
+_TRIES = 9
+_LONGEST_WAIT = 60  # seconds
+# The site turns away whoever asks too fast, for minutes, and doesn't say how
+# fast that is. Four requests a second was; this many seconds apart isn't.
+_APART = 0.6
+_TURN = threading.Lock()
+STOPPING = threading.Event()  # set to give up waiting on a busy site
+_LINKS: dict[str, tuple[str, float]] = {}  # to audio, from a page just read
+_LINK_LASTS = 600  # seconds; the site keeps them longer, but not for ever
+_JOIN = 0.4  # seconds between two languages
 _NEARBY = 40  # clips to look through for another by the same reader
 _ENOUGH = (110, 210)  # letters: about 7 to 13 seconds
 
@@ -53,6 +63,7 @@ _ACCENTS = {
     "russian": "Eastern european", "polish": "Eastern european",
     "italian": "Italian", "spanish": "Spanish", "dutch": "Dutch", "czech": "Czech",
 }  # fmt: skip
+UNKNOWN = "Unknown"  # the accent of someone the collection has no label for
 _ACCENT = re.compile(rf"\b({'|'.join(_ACCENTS)})\b", re.IGNORECASE)
 _NAMED = f"(?:{'|'.join(_ACCENTS)})"
 _LANGUAGE = re.compile(
@@ -87,6 +98,17 @@ class CastingError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Sample:
+    """Where a clip is, and what is said in it."""
+
+    tongue: str
+    split: str
+    row: int
+    clip: str
+    text: str
+
+
+@dataclass(frozen=True)
 class Reader:
     id: str
     gender: str
@@ -103,6 +125,19 @@ class Reader:
     heard: str = ""  # what somebody said on listening to them
     local: str = ""  # the clip, for one of the company: see ``company.py``
     avoid: bool = False  # nobody wants to hear them again
+    # Someone who recorded in another language as well. The two clips are joined,
+    # this one first, which carries both accents better than either alone.
+    also: Sample | None = None
+
+    @property
+    def words(self) -> str:
+        """All that is said in the recording to imitate."""
+        return f"{self.also.text} {self.text}" if self.also else self.text
+
+    @property
+    def sample(self) -> str:
+        """What tells one recording of theirs from another."""
+        return self.also.clip if self.also else self.clip
 
     @property
     def native(self) -> set[str]:
@@ -124,7 +159,14 @@ def readers() -> tuple[Reader, ...]:
     """The catalogue, or nobody: the company alone may be enough."""
     if not CATALOGUE.exists():
         return ()
-    return tuple(Reader(**entry) for entry in json.loads(CATALOGUE.read_text()))
+    return tuple(as_reader(entry) for entry in json.loads(CATALOGUE.read_text()))
+
+
+def as_reader(entry: Mapping) -> Reader:
+    """A reader as JSON gives them back."""
+    reader = Reader(**entry)
+    also = entry.get("also")
+    return replace(reader, speaks=tuple(reader.speaks), also=Sample(**also) if also else None)
 
 
 def choose(
@@ -163,10 +205,14 @@ def shortlist(
         if reader.id not in used and not reader.avoid and _fits(part, reader)
     ]
     pool = _natives(part, free)
-    for accents in (_accent(part) or usual, usual, ("American", "Canadian")):
-        pool = pool or _pool(accents, free)
+    wanted = {tongue for tongue in part.languages if tongue != "en"}
+    unsure = [r for r in free if r.accent == UNKNOWN and r.also and r.also.tongue in wanted]
     if not pool:
-        missing = "" if CATALOGUE.exists() else f"; there is no catalogue at {CATALOGUE}"
+        for accents in (_accent(part) or usual, usual, ("American", "Canadian")):
+            pool = pool or _pool(accents, free)
+        pool += unsure
+    if not pool:
+        missing = "" if CATALOGUE.exists() else "; run `lecturer find-readers` for more"
         raise CastingError(f"nobody is left who could play {part.id}{missing}")
     cast = [reader for reader in cast if reader.gender == pool[0].gender][:12]
     return sorted(pool, key=lambda reader: (_misfit(part, reader, pool, cast), reader.id))
@@ -237,9 +283,11 @@ def _misfit(part: Part, reader: Reader, pool: list[Reader], cast: list[Reader]) 
     # Two people in one conversation shouldn't be told apart by accent alone.
     misfit += 0.3 * any(abs(reader.pitch / other.pitch - 1) < 0.03 for other in cast)
     # Someone a person has listened to is worth more than a better match on paper,
-    # and so is someone who is at home in the character's other languages.
+    # and so is someone who has the character's other languages.
     others = {tongue for tongue, manner in part.languages.items() if not _POOR.search(manner)}
-    return misfit - 0.4 * bool(reader.heard) - 0.5 * len(others & reader.native)
+    misfit += 0.2 * (reader.accent == UNKNOWN)
+    has = reader.native | ({reader.also.tongue} if reader.also else set())
+    return misfit - 0.4 * bool(reader.heard) - 0.5 * len(others & has)
 
 
 def _rank(value: float, values: list[float]) -> float:
@@ -253,65 +301,112 @@ def fetch_clip(reader: Reader, path: Path) -> None:
     if reader.local:
         shutil.copyfile(reader.local, path)
         return
-    row = _rows(reader, reader.row, 1)[0]["row"]
-    if row["id"] != reader.clip:
-        raise CastingError(f"the collection has changed: row {reader.row} isn't {reader.clip}")
-    samples, rate = soundfile.read(io.BytesIO(_get(row["audio"][0]["src"])), dtype="float32")
+    samples, rate = fetch_sample(_own(reader))
+    if reader.also:
+        first, first_rate = fetch_sample(reader.also)
+        first = _resampled(first, first_rate, rate)
+        first *= np.sqrt(np.mean(samples**2) / np.mean(first**2))
+        samples = np.concatenate([first, np.zeros(int(_JOIN * rate), np.float32), samples])
+    soundfile.write(path, samples * (0.7 / np.abs(samples).max()), rate, subtype="PCM_16")
+
+
+def fetch_sample(sample: Sample) -> tuple[np.ndarray, int]:
+    link, seen = _LINKS.pop(sample.clip, ("", 0.0))
+    if time.monotonic() - seen > _LINK_LASTS or not link:
+        row = rows(sample.tongue, sample.split, sample.row, 1)[0]["row"]
+        if row["id"] != sample.clip:
+            raise CastingError(f"the collection has changed: row {sample.row} isn't {sample.clip}")
+        link = row["audio"][0]["src"]
+    samples, rate = soundfile.read(io.BytesIO(fetch(link)), dtype="float32")
     if samples.ndim > 1:
         samples = samples.mean(axis=1)
-    peak = float(np.abs(samples).max(initial=0))
-    if not peak:
-        raise CastingError(f"{reader.clip} is silent")
-    soundfile.write(path, samples * (0.7 / peak), rate, subtype="PCM_16")
+    if not np.abs(samples).max(initial=0):
+        raise CastingError(f"{sample.clip} is silent")
+    return samples, rate
+
+
+def _own(reader: Reader) -> Sample:
+    return Sample(reader.tongue, reader.split, reader.row, reader.clip, reader.text)
+
+
+def _resampled(samples: np.ndarray, rate: int, wanted: int) -> np.ndarray:
+    if rate == wanted:
+        return samples
+    count = round(len(samples) * wanted / rate)
+    spectrum = np.fft.rfft(samples)
+    fitted = np.zeros(count // 2 + 1, spectrum.dtype)
+    kept = min(len(spectrum), len(fitted))
+    fitted[:kept] = spectrum[:kept]
+    return (np.fft.irfft(fitted, count) * count / len(samples)).astype(np.float32)
 
 
 def another_sample(reader: Reader, heard: Collection[str]) -> Reader | None:
-    """The same voice reading something else: a different clip can change a lot."""
+    """The same voice reading something else: a different clip can change a lot.
+
+    For someone with two languages it is the other one that changes.
+    """
     if not reader.split:  # one of the company, whose clip was kept but not where it is from
         found = next((other for other in readers() if other.id == reader.id), None)
         if found is None:
             return None
         reader = replace(
-            reader, split=found.split, row=found.row, tongue=found.tongue, clip=found.clip
+            found, accent=reader.accent, speaks=reader.speaks, heard=reader.heard, avoid=False
         )
-    for start in (reader.row + 1, max(0, reader.row - _NEARBY)):  # a reader's clips are together
-        for entry in _rows(reader, start, _NEARBY):
-            row = entry["row"] | {"at": entry["row_idx"]}
-            text = " ".join((row.get("text_original") or row["transcript"]).split())
-            if (
-                str(row["speaker_id"]) == reader.id
-                and row["id"] not in heard
-                and _ENOUGH[0] <= len(text) <= _ENOUGH[1]
-            ):
-                return replace(reader, row=row["at"], clip=row["id"], text=text, local="")
+    old = reader.also or _own(reader)
+    for start in (old.row + 1, max(0, old.row - _NEARBY)):  # a reader's clips are together
+        for new in samples(old.tongue, old.split, start, reader.id):
+            if new.clip in heard:
+                continue
+            if reader.also:
+                return replace(reader, also=new, local="")
+            return replace(reader, row=new.row, clip=new.clip, text=new.text, local="")
     return None
 
 
-def _rows(reader: Reader, start: int, count: int) -> list[dict]:
-    if reader.tongue == "en":
-        dataset, config = _DATASET, "clean" if ".clean" in reader.split else "other"
+def samples(tongue: str, split: str, start: int, reader: str) -> list[Sample]:
+    """The clips of a good length by ``reader`` among the next few."""
+    found = []
+    for entry in rows(tongue, split, start, _NEARBY):
+        row = entry["row"]
+        text = " ".join((row.get("text_original") or row["transcript"]).split())
+        if str(row["speaker_id"]) == reader and _ENOUGH[0] <= len(text) <= _ENOUGH[1]:
+            _LINKS[row["id"]] = row["audio"][0]["src"], time.monotonic()
+            found.append(Sample(tongue, split, entry["row_idx"], row["id"], text))
+    return found
+
+
+def rows(tongue: str, split: str, start: int, count: int) -> list[dict]:
+    if tongue == "en":
+        dataset, config = _DATASET, "clean" if ".clean" in split else "other"
     else:
-        dataset, config = _MLS, _MLS_NAMES[reader.tongue]
+        dataset, config = MLS, MLS_NAMES[tongue]
     query = {
         "dataset": dataset,
         "config": config,
-        "split": reader.split,
+        "split": split,
         "offset": start,
         "length": count,
     }
-    return json.loads(_get(f"{_ROWS}?{urllib.parse.urlencode(query)}"))["rows"]
+    return json.loads(fetch(f"{_ROWS}?{urllib.parse.urlencode(query)}"))["rows"]
 
 
-def _get(url: str) -> bytes:
+def fetch(url: str, headers: Mapping[str, str] | None = None) -> bytes:
+    """What is at ``url``, waiting and trying again when the site is busy."""
+    request = urllib.request.Request(url, headers=dict(headers or {}))
+    problem: Exception | None = None
     for attempt in range(_TRIES):
+        if url.startswith(_SITE):
+            with _TURN:
+                time.sleep(_APART)
         try:
-            with urllib.request.urlopen(url, timeout=60) as response:
+            with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             if error.code != 429 and error.code < 500:
-                raise CastingError(f"couldn't fetch a voice: {error}") from error
+                raise CastingError(f"couldn't fetch {url}: {error}") from error
             problem = error
         except OSError as error:
             problem = error
-        time.sleep(2**attempt)
-    raise CastingError(f"couldn't fetch a voice: {problem}")
+        if STOPPING.wait(min(2**attempt, _LONGEST_WAIT)):
+            break
+    raise CastingError(f"couldn't fetch {url}: {problem}")

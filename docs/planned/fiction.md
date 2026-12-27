@@ -482,6 +482,8 @@ the card.
   holding both, joined by a short gap, with both texts, sounded better than a
   clip for each. A language missing from the clip still comes out, but with
   an accent that varies from take to take.
+- **The best voices for two languages are people who recorded in both.**
+  `find-readers` looks for them; there are dozens in French alone.
 - **Labels and transcribers can't judge an accent.** Clips are chosen by ear,
   with `audition`, and what the listener says is kept for every later book.
 - **The sample matters as much as the reader.** One man mangled Paris street

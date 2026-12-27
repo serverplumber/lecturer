@@ -25,6 +25,7 @@ from recitation.casting import (
     Part,
     Reader,
     another_sample,
+    as_reader,
     fetch_clip,
     readers,
     shortlist,
@@ -195,8 +196,7 @@ class _Call:
         self._path = directory / _HOME / "candidates.json"
         saved = json.loads(self._path.read_text()) if self._path.exists() else {}
         self._saved: dict[str, list[Reader]] = {
-            name: [Reader(**entry | {"speaks": tuple(entry["speaks"])}) for entry in entries]
-            for name, entries in saved.items()
+            name: [as_reader(entry) for entry in entries] for name, entries in saved.items()
         }
 
     def _busy(self) -> set[str]:
@@ -264,7 +264,7 @@ class _Studio:
 
     def clip(self, reader: Reader) -> Path:
         """What the reader is imitated from, fetched if it isn't here yet."""
-        name = re.sub(r"\W+", "_", f"{reader.id}_{reader.clip}")
+        name = re.sub(r"\W+", "_", f"{reader.id}_{reader.sample}")
         path = self._home / "clips" / f"{name}.wav"
         if reader.local:
             return Path(reader.local)
@@ -278,7 +278,7 @@ class _Studio:
         return self._path(part, self._voice(part, reader), reader).exists()
 
     def _voice(self, part: str, reader: Reader) -> Voice:
-        return make_voice(part, self.clip(reader), reader.text, sorted(reader.native))
+        return make_voice(part, self.clip(reader), reader.words, sorted(reader.native))
 
     def _path(self, part: str, voice: Voice, reader: Reader) -> Path:
         return self._home / part / f"{reader.id}-{voice.digest[:12]}.wav"
@@ -343,7 +343,7 @@ class _Booth:
 
     def choose(self) -> bool:
         """Whether to go on to the next part."""
-        tried = {reader.clip for reader in self.offers}
+        tried = {reader.sample for reader in self.offers}
         at, play = 0, True
         while self.offers:
             reader = self.offers[at]
@@ -373,7 +373,7 @@ class _Booth:
                     print("There is no other sample of this voice.")
                     play = False
                 else:
-                    tried.add(other.clip)
+                    tried.add(other.sample)
                     self.offers[at] = other
             elif key == "r":
                 self.offers[at] = self._remark(reader)

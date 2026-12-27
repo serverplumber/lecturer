@@ -9,6 +9,7 @@ from lecturer.controllers.estimate import EstimateGloss
 from lecturer.controllers.extract import Extract
 from lecturer.controllers.lexicon import DraftLexicon
 from lecturer.controllers.publish import Publish
+from lecturer.controllers.readers import FindReaders
 from lecturer.controllers.recite import Recite
 from lecturer.controllers.redact import Redact
 from lecturer.controllers.voices import DraftVoices
@@ -31,6 +32,7 @@ HANDLERS = [
     Recite,
     Audition,
     DraftVoices,
+    FindReaders,
     EstimateGloss,
     Redact,
     DraftCast,
@@ -48,6 +50,7 @@ __all__ = [
     "DraftVoices",
     "EstimateGloss",
     "Extract",
+    "FindReaders",
     "PromoteClassical",
     "Publish",
     "Recite",

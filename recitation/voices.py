@@ -134,7 +134,7 @@ def current_reader(directory: Path, name: str, known: Mapping[str, Reader]) -> R
         return None
     clip = (directory / Path(table["clip"]).expanduser()).resolve()
     speaks = tuple(table.get("speaks", reader.speaks))
-    return replace(reader, local=str(clip), text=str(table["text"]), speaks=speaks)
+    return replace(reader, local=str(clip), text=str(table["text"]), speaks=speaks, also=None)
 
 
 def _table(reader: Reader, clip: str, lines: int) -> Table:
@@ -144,7 +144,7 @@ def _table(reader: Reader, clip: str, lines: int) -> Table:
     if reader.heard:
         table.add(tomlkit.comment(reader.heard))
     table["clip"] = clip
-    table["text"] = reader.text
+    table["text"] = reader.words
     if reader.native:
         table["speaks"] = sorted(reader.native)
     table["reader"] = reader.id
