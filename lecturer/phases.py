@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from extraction import Extraction, UnsupportedFormatError, extract, read_metadata
-from kinds import Job, KindError, TextType, load_type, variant_named
+from kinds import Job, KindError, TextType, load_type, reading_named, variant_named
 from lecturer.figures import FIGURES, FiguresError, settle_figures
 from lecturer.io import (
     ScriptError,
@@ -21,11 +21,14 @@ from lecturer.io import (
 )
 from lecturer.workdir import WORKING_TEXT, prepare_workdir, section_stem
 from redaction import PROVIDERS, ProviderError, Script, find_notation, price_tokens
+from redaction.dialogue import CastError
 from redaction.ledger import Ledger
 from redaction.providers import AnthropicProvider
 from redaction.usage import append_usage
 
+_FISH_MODEL = "~/.cache/lecturer/drama-3/drama-3-backbone-8bit-experts-Q2_K.gguf"
 _DEFAULT_ELOCUTION_DIR = Path.home() / ".config" / "lecturer" / "elocution"
+_DEFAULT_COMPANY_DIR = Path.home() / ".local" / "share" / "lecturer" / "company"
 
 
 def _provider(app, defaults):
@@ -184,21 +187,87 @@ def _recite_phase(
     variant: str,
     *,
     skip,
+    engine: str = "kokoro",
     voice: str = "af_kore+af_aoede",
     speed: float = 1.0,
+    notes: bool = False,
 ):
     # Imported here so runs that stop at text never load onnxruntime.
-    from recitation import KokoroReciter, Lexicon, recite
+    from recitation import KokoroReciter, Lexicon, RunnerError, VoicesError, recite
 
     lexicon = Lexicon.load(directory / "lexicon.json")
     if lexicon is not None:
         app.log.info(f"lexicon: {len(lexicon.entries)} pronunciation entries")
-    reciter = KokoroReciter(voice=voice, speed=speed, lexicon=lexicon, log=app.log.info)
-    audio_dir = recite(
-        script, directory, reciter, stem=section_stem, log=app.log.info, skip=skip, variant=variant
-    )
+    try:
+        if engine == "fish":
+            reciter = _fish(app, directory, lexicon, notes=notes)
+        else:
+            reciter = KokoroReciter(voice=voice, speed=speed, lexicon=lexicon, log=app.log.info)
+        audio_dir = recite(
+            script,
+            directory,
+            reciter,
+            stem=section_stem,
+            log=app.log.info,
+            skip=skip,
+            variant=variant,
+        )
+    except (RunnerError, VoicesError) as error:
+        app.log.error(str(error))
+        app.exit_code = 1
+        return
+    if engine == "fish":
+        _report_fish(app, reciter, audio_dir)
     silenced = ", ".join(f"{lang} ({count})" for lang, count in reciter.skipped.most_common())
     app.log.info(f"audio in {audio_dir}" + (f"; left unspoken: {silenced}" if silenced else ""))
+
+
+def _company_dir(app) -> Path:
+    """Where the company of readers is kept (``recitation.company``).
+
+    Not beside the sigla canon in ``~/.config``: it holds recordings.
+    """
+    value = app.config.get("lecturer", "company_dir", fallback=None)
+    return Path(value).expanduser() if value else _DEFAULT_COMPANY_DIR
+
+
+def _fish(app, directory: Path, lexicon, *, notes: bool, voices=None):
+    """Fish, by way of the program and model named in ``lecturer.conf``."""
+    from recitation import FishReciter, Runner, load_voices
+
+    voices = load_voices(directory) if voices is None else voices
+    server = app.config.get("lecturer", "audiocpp_server", fallback=None)
+    model = Path(app.config.get("lecturer", "fish_model", fallback=_FISH_MODEL)).expanduser()
+    runner = Runner(Path(server).expanduser().resolve() if server else None, model, app.log.info)
+    return FishReciter(
+        runner,
+        voices,
+        directory / "audio" / "takes",
+        model=model.stem,
+        lexicon=lexicon,
+        notes=notes,
+        log=app.log.info,
+    )
+
+
+def _report_fish(app, reciter, audio_dir: Path) -> None:
+    """Counts for the terminal; the lines themselves go in ``review.md``, since
+    quoting them here could give the story away."""
+    from recitation import doubts
+
+    if reciter.retaken:
+        app.log.info(f"{reciter.retaken} passage(s) retaken")
+    if reciter.unpronounced:
+        words = ", ".join(sorted(reciter.unpronounced))
+        app.log.warning(f"lexicon entries Fish can't use, read as written: {words}")
+    found = doubts(audio_dir)
+    review = audio_dir / "review.md"
+    lines = ["# To listen to", "", "Lines the reciter is still unsure of after every retake."]
+    for stem, listed in found.items():
+        lines += ["", f"## {stem}", "", *(f"- {doubt}" for doubt in listed)]
+    review.write_text("\n".join(lines if found else ["# Nothing to listen to"]) + "\n")
+    if found:
+        app.log.warning(f"{sum(map(len, found.values()))} thing(s) to check: see {review}")
 
 
 def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
@@ -221,7 +290,20 @@ def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
         app.log.info(f"playlist ready: {playlist}")
 
 
-def _ensure_redactions(app, directory: Path) -> Script | None:
+def _performance(app, directory: Path) -> Script | None:
+    """The script of the reading ``--variant`` names, ready to be spoken."""
+    kind = load_type(directory)
+    try:
+        reading = reading_named(kind, app.pargs.variant)
+        script = _ensure_redactions(app, directory, reading.variant.name)
+        return None if script is None else kind.perform(script, reading, directory)
+    except (KindError, CastError) as error:
+        app.log.error(str(error))
+        app.exit_code = 1
+        return None
+
+
+def _ensure_redactions(app, directory: Path, variant: str | None = None) -> Script | None:
     """The variant's script, redacting first when it doesn't exist yet.
 
     Free deterministic variants are built on demand — the deps do their
@@ -229,7 +311,7 @@ def _ensure_redactions(app, directory: Path) -> Script | None:
     implicitly: run ``redact --llm`` yourself.
     """
     kind = load_type(directory)
-    variant = getattr(app.pargs, "variant", kind.default.name)
+    variant = variant or getattr(app.pargs, "variant", kind.default.name)
     try:
         script = read_redactions(directory, variant)
     except ScriptError as error:

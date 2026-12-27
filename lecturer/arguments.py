@@ -14,7 +14,8 @@ _OUTPUT_ARGUMENT = (
 _VARIANT_ARGUMENT = (
     ["--variant"],
     {
-        "help": "which weaving to work from: book, glossed, or verbatim",
+        "help": "which reading: book, glossed or verbatim for a monograph; "
+        "book, solo or cast for fiction",
         "dest": "variant",
         "metavar": "NAME",
         "default": "book",

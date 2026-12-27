@@ -33,6 +33,18 @@ class Variant:
 
 
 @dataclass(frozen=True)
+class Reading:
+    """One way of reciting a script, into ``audio/<name>/``.
+
+    Usually a variant read as it stands. Two readings may share a variant,
+    and differ in who speaks.
+    """
+
+    name: str
+    variant: Variant
+
+
+@dataclass(frozen=True)
 class Review:
     """The contents of ``review.md``.
 
@@ -91,6 +103,7 @@ class TextType(Protocol):
 
     name: str
     variants: tuple[Variant, ...]
+    readings: tuple[Reading, ...]
     default: Variant  # what a bare ``redact`` writes; always free
     comment: str  # the comment tag on every published file
 
@@ -114,6 +127,11 @@ class TextType(Protocol):
         """
         ...
 
+    def perform(self, script: Script, reading: Reading, directory: Path) -> Script:
+        """The script as ``reading`` speaks it, with ``speaker`` left only on
+        lines that somebody other than the narrator's voice reads."""
+        ...
+
     def skip(self, title: str) -> bool:
         """Whether a section is left unspoken unless asked for."""
         ...
@@ -125,6 +143,15 @@ def billed_variant(kind: TextType) -> Variant:
         if variant.billed:
             return variant
     raise KindError(f"no variant of {kind.name} uses a model yet")
+
+
+def reading_named(kind: TextType, name: str) -> Reading:
+    """The reading called ``name``."""
+    for reading in kind.readings:
+        if reading.name == name:
+            return reading
+    names = ", ".join(reading.name for reading in kind.readings)
+    raise KindError(f"{kind.name} has no {name} reading (it has: {names})")
 
 
 def variant_named(kind: TextType, name: str) -> Variant:

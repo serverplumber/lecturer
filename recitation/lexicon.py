@@ -13,7 +13,10 @@ increasing order of control:
 
 Entries are drafted by a cheap LLM sweep (the ``draft-lexicon`` verb) and edited
 by the listener's ear; matching is deterministic — whole words, longest
-entry first, case-sensitive. Keys starting with ``_`` are ignored, and a
+entry first, case-sensitive. An entry may say which language the
+word is ``from``: Fish then leaves it as written for a voice native in that
+language, and in a line wholly in that language, both of which say it better
+unaided. Keys starting with ``_`` are ignored, and a
 ``count`` field inside an entry is bookkeeping from the draft, not
 semantics.
 """
@@ -53,15 +56,18 @@ class Lexicon:
         """Pieces of ``text`` with their lexicon entries; ``None`` if no hit."""
         if self._pattern is None or not self._pattern.search(text):
             return None
+        pointed = ((piece.strip(), entry) for piece, entry in self.pointed(text))
+        return [(piece, entry) for piece, entry in pointed if piece]
+
+    def pointed(self, text: str) -> list[tuple[str, dict | None]]:
+        """The same pieces with their spacing, so that they join back into ``text``."""
         pieces: list[tuple[str, dict | None]] = []
         consumed = 0
-        for match in self._pattern.finditer(text):
-            if before := text[consumed : match.start()].strip():
-                pieces.append((before, None))
+        for match in self._pattern.finditer(text) if self._pattern else ():
+            pieces.append((text[consumed : match.start()], None))
             pieces.append((match.group(0), self.entries[match.group(0)]))
             consumed = match.end()
-        if after := text[consumed:].strip():
-            pieces.append((after, None))
+        pieces.append((text[consumed:], None))
         return pieces
 
     def digest_for(self, text: str) -> str:

@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from extraction import Extraction, Figure, SceneBreak
-from kinds.base import KindError, Review, Variant
+from kinds.base import KindError, Reading, Review, Variant
 from redaction import (
     BARE_AUTHORS,
     Cantillator,
@@ -56,6 +56,9 @@ _APPARATUS = re.compile(
 class Monograph:
     name = "monograph"
     variants: tuple[Variant, ...] = (BOOK, GLOSSED, VERBATIM)
+    readings: tuple[Reading, ...] = tuple(
+        Reading(variant.name, variant) for variant in (BOOK, GLOSSED, VERBATIM)
+    )
     default = BOOK
     # Metadata is otherwise a dry list of facts about someone else's book, so
     # this is the one field that's fair to spend on the software that made
@@ -80,6 +83,9 @@ class Monograph:
         if skip is not None:
             raise KindError("a monograph can't be glossed in part yet; leave out --sections")
         return MonographJob(extraction, directory, variant, llm, tagger, elocution_dir, log)
+
+    def perform(self, script: Script, reading: Reading, directory: Path) -> Script:
+        return script
 
     def skip(self, title: str) -> bool:
         return bool(_APPARATUS.search(title))

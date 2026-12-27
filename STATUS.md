@@ -345,6 +345,19 @@ empty and what failed is unknown rather than fixed.
 **Trigger.** A reject that recurs; it will be kept with its response
 this time.
 
+### Loose ends in Fish and casting
+
+- A collection's stories would share one `voices.toml`, so `draft-voices`
+  and `audition` refuse them.
+- The model isn't downloaded, or offered: `recite` says where it expects it.
+  Building `audio.cpp` isn't written up in `docs/contributing.md`.
+- A take that repeats a phrase passes every check if its length is plausible.
+- There is no way to say "use this take" for one line.
+- Published files don't say that the voices are synthetic.
+- The catalogue of readers is user data, and nothing here builds one.
+- `ffmpeg` fails to start where `LD_LIBRARY_PATH` holds the libraries of the
+  project's Python environment, which would stop `publish` making an `.m4b`.
+
 ### Patristic sigla collide with Stephanus
 
 **Gap.** "Apol." and "Leg." in chapter.section form (Justin, Apuleius,

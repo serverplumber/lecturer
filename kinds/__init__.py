@@ -6,10 +6,12 @@ from pathlib import Path
 from kinds.base import (
     Job,
     KindError,
+    Reading,
     Review,
     TextType,
     Variant,
     billed_variant,
+    reading_named,
     variant_named,
 )
 from kinds.fiction import Fiction
@@ -20,11 +22,13 @@ __all__ = [
     "TYPE_FILE",
     "Job",
     "KindError",
+    "Reading",
     "Review",
     "TextType",
     "Variant",
     "billed_variant",
     "load_type",
+    "reading_named",
     "record_type",
     "variant_named",
 ]

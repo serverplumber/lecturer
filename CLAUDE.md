@@ -725,6 +725,63 @@ something unverifiable, that's the thing to push back on.
   overwriting hand-edits), and audio signatures include per-section lexicon
   digests so editing an entry re-renders only the sections that use it.
 
+- **Fish** (`recite --engine fish`), a second reciter beside Kokoro, for
+  fiction. `runner.py` starts `audio.cpp`, a separate program named by
+  `audiocpp_server` in `lecturer.conf`, and stops it at exit. `voices.toml`
+  in the work dir gives each speaker a recording to imitate
+  (`voices.py`); anyone without one is read by the narrator. `fish.py`
+  sends one speaker per request, because the model drops lines when given
+  several, checks each take by its length, silences and level, retakes the
+  bad ones, and keeps every take in `audio/takes/`. What it is still unsure
+  of goes to `audio/<reading>/review.md`, never to the terminal, which must
+  not give the story away. Lexicon `ipa` entries become Arpabet
+  (`arpabet.py`). Kokoro wants a stress mark right before the vowel, not
+  before the syllable as dictionaries print it. `docs/planned/fiction.md`
+  has the trial behind all this.
+
+- `draft-voices -o <dir>` — novels only, no model, costs nothing: gives the
+  narrator and everyone who speaks a different reader (`recitation/casting.py`),
+  by matching the sex, age, accent and manner in `cast.toml` against
+  the user's own catalogue of recorded readers
+  (`~/.local/share/lecturer/readers.json`, a list of `Reader`s; not in the
+  repo, and without it only the company is cast). The clip decides
+  the accent, so a native speaker of French, Spanish, Italian or German gets
+  someone reading in that language (`tongue`). The catalogue's accents are
+  software's guesses and are sometimes wrong: only a listener can judge. It
+  downloads one clip each into `voices/` and adds them to `voices.toml`,
+  never changing what is there. Someone whose foreign speech the author has
+  translated therefore has their own accent in English. A collection's
+  stories share one `voices.toml`, so there it refuses.
+
+- `audition -o <dir>` — novels only, free: choosing the main voices by ear
+  (`lecturer/controllers/audition.py`). Records five readers saying two of
+  each main character's own lines, while the listener is already hearing the
+  first, and works by single keys and plain text. Casting a voice changes `voices.toml`; a small part holding the
+  chosen reader trades voices with the main one. Everything is kept in
+  `auditions/`, so it can be stopped and carried on; without a terminal it
+  only records. A part is settled once its table says `chosen = true`. A voice
+  can also be saved to the company with a note, without casting it.
+
+- **The company** (`recitation/company.py`) is the readers somebody has
+  listened to, upstream of any book, as the sigla canon is for citations:
+  `company.toml` and a clip each, in `company_dir` (default
+  `~/.local/share/lecturer/company`). Only a person's remark changes it, and
+  it overrules the catalogue: "Brit with good French" makes someone English.
+  Casting tries the company first. Accents and timing are judged by ear,
+  never by a transcriber or a label.
+
+- **Foreign words with Fish.** A voice whose clip holds good French reads
+  French well inside English sentences, with no help; the clip matters more
+  than any spelling. For other voices `lexicon.json` entries are sent as
+  Arpabet, which only has English sounds. An entry's `from` (`fr`) says which
+  language a word belongs to, and it is left as written for voices whose
+  `speaks` in `voices.toml` lists that language.
+
+- `--variant` on `recite` and `publish` names a `Reading`
+  (`kinds/base.py`): for monographs the variant of the same name, for
+  fiction `book`, `solo` or `cast`, the last two reading the one `glossed`
+  script.
+
 - `lecturer/figures.py` writes a book's pictures to `<work dir>/figures/`,
   with `figures.toml` listing where each appears, leaving out sections the
   kind of text skips. A person who can see it, or a model, writes what the

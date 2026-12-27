@@ -33,3 +33,5 @@ working_texts
 
 # Jetbrains
 .idea/
+
+/audio.cpp

@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from extraction import Extraction, Figure, SceneBreak
-from kinds.base import KindError, Review, Variant
+from kinds.base import KindError, Reading, Review, Variant
 from redaction import (
     ANCHOR,
     Estimate,
@@ -33,10 +33,13 @@ from redaction import (
     Utterance,
 )
 from redaction.dialogue import CastError, Director, Findings, load_cast
+from redaction.dialogue.cast import UNKNOWN
 from redaction.usage import UsageRecord
 
 BOOK = Variant("book")
 GLOSSED = Variant("glossed", billed=True)
+SOLO = Reading("solo", GLOSSED)
+CAST = Reading("cast", GLOSSED)
 
 # Pages that belong to the volume and not to the story. Matched against the
 # whole title: a chapter can be called "The Index" or "Copyright Infringement".
@@ -62,6 +65,7 @@ _CONTEXT = 60  # characters either side of a picture, in the review
 class Fiction:
     name = "fiction"
     variants: tuple[Variant, ...] = (BOOK, GLOSSED)
+    readings: tuple[Reading, ...] = (Reading("book", BOOK), SOLO, CAST)
     default = BOOK
     comment = (
         "Made with Lecturer (https://github.com/serverplumber/lecturer), an open-source "
@@ -114,6 +118,24 @@ class Fiction:
             log=log,
         )
         return FictionJob(extraction, variant, self.skip, director)
+
+    def perform(self, script: Script, reading: Reading, directory: Path) -> Script:
+        """In a solo nobody but the narrator speaks. In a cast reading, someone
+        telling their own story speaks their dialogue in the same voice."""
+        sections = []
+        for section in script.sections:
+            narrators: set[str | None] = {UNKNOWN}
+            if reading == CAST:
+                cast = load_cast(directory, section.title)
+                narrators |= {cast.narrator} if cast else set()
+            utterances = [
+                replace(utterance, speaker=None)
+                if reading != CAST or utterance.speaker in narrators
+                else utterance
+                for utterance in section.utterances
+            ]
+            sections.append(replace(section, utterances=utterances))
+        return Script(sections=sections)
 
     def skip(self, title: str) -> bool:
         return bool(_NOT_THE_STORY.fullmatch(title.strip()))

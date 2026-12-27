@@ -2,7 +2,7 @@ from cement import Controller
 
 from kinds import load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT, _SECTIONS_ARGUMENT, _VARIANT_ARGUMENT
-from lecturer.phases import _ensure_redactions, _publish_phase, _recite_phase, _section_skip
+from lecturer.phases import _performance, _publish_phase, _recite_phase, _section_skip
 from lecturer.workdir import _existing_workdir
 
 
@@ -22,7 +22,7 @@ class Publish(Controller):
         directory = _existing_workdir(self.app)
         if directory is None:
             return
-        script = _ensure_redactions(self.app, directory)
+        script = _performance(self.app, directory)
         if script is None:
             return
         variant = self.app.pargs.variant

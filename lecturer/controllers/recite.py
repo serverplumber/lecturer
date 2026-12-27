@@ -2,7 +2,7 @@ from cement import Controller
 
 from kinds import load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT, _SECTIONS_ARGUMENT, _VARIANT_ARGUMENT
-from lecturer.phases import _ensure_redactions, _recite_phase, _section_skip
+from lecturer.phases import _performance, _recite_phase, _section_skip
 from lecturer.workdir import _existing_workdir
 
 
@@ -13,7 +13,7 @@ class Recite(Controller):
         stacked_type = "nested"
         help = "3. speak redactions/<variant>/ into audio/<variant>/"
         description = (
-            "Synthesise the redacted script into one WAV per section with Kokoro. "
+            "Synthesise the redacted script into one WAV per section. "
             "Unchanged sections (by content signature) are kept; apparatus "
             "sections are skipped unless --sections says otherwise."
         )
@@ -21,6 +21,24 @@ class Recite(Controller):
             _OUTPUT_ARGUMENT,
             _VARIANT_ARGUMENT,
             _SECTIONS_ARGUMENT,
+            (
+                ["--engine"],
+                {
+                    "help": "kokoro, or fish, which gives each speaker the voice "
+                    "named in the work dir's voices.toml",
+                    "dest": "engine",
+                    "choices": ["kokoro", "fish"],
+                    "default": "kokoro",
+                },
+            ),
+            (
+                ["--notes"],
+                {
+                    "help": "fish: act on the script's delivery notes",
+                    "action": "store_true",
+                    "dest": "notes",
+                },
+            ),
             (
                 ["--voice"],
                 {
@@ -47,7 +65,7 @@ class Recite(Controller):
         directory = _existing_workdir(self.app)
         if directory is None:
             return
-        script = _ensure_redactions(self.app, directory)
+        script = _performance(self.app, directory)
         if script is None:
             return
         _recite_phase(
@@ -56,6 +74,8 @@ class Recite(Controller):
             script,
             self.app.pargs.variant,
             skip=_section_skip(load_type(directory), self.app.pargs.sections),
+            engine=self.app.pargs.engine,
+            notes=self.app.pargs.notes,
             voice=self.app.pargs.voice,
             speed=self.app.pargs.speed,
         )

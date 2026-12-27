@@ -4,6 +4,8 @@ Status: phase 1 built, except for tracing a page of _Flatland_ through it;
 phase 2's survey and gloss built and scored on _The Sun Also Rises_ as
 printed: 99.1% of speakers match PDNC, for $4.77. Not yet tried with the
 quotation marks stripped, or on a novel the model can't have memorised.
+Phase 3's trial done (see What the trial found), and a first Fish reciter
+built: `recite --engine fish --variant solo` or `cast`.
 Independent of the other specs in
 `docs/planned/`. Written for handoff to a fresh session — self-contained.
 Facts about speech models were read from their documentation and source on
@@ -140,12 +142,12 @@ declares no licence, so fetch it locally and never commit it.
    which was enough for _The Sun Also Rises_.
 3. **Gloss** (per scene). Speaker and delivery together, since both come
    from the same reading of the scene; see below.
-4. **Casting**, for the cast reading only. Choosing a voice needs the
-   understanding in `cast.toml`, so the model matches characters to the
-   available voices, or describes a voice to be made. Code counts lines and
-   shared scenes, reports how many male and female voices the book needs,
-   and lets characters with few lines who never share a scene share a
-   voice. Written to `voices.toml`, hand-editable.
+4. **Casting**, for the cast reading only. Built, as `draft-voices`: code
+   matches each character's sex, age, accent and manner in `cast.toml` to a
+   recorded reader, no model involved, and writes `voices.toml`, which is
+   hand-editable. Everyone who speaks gets a voice of their own; with over a
+   thousand readers there is no need to share. Novels only so far, since a
+   collection's stories would have to share the one file.
 
 The voice count comes out of step 4. It can't come first, since it depends
 on knowing who speaks.
@@ -430,9 +432,8 @@ audio signatures would all change. Kokoro can still point everything it is
 given: a second pass over all 7,201 utterances redacted so far changed
 none.
 
-**`Reciter` takes a passage, not one utterance**, so an engine that voices
-several speakers together can. Kokoro loops over the lines as it does now.
-This waits for the Fish reciter, the first to need it.
+**`Reciter` takes one utterance at a time.** Passages holding several
+speakers were planned for Fish, and are what made it drop lines.
 
 ## The Fish reciter
 
@@ -444,9 +445,55 @@ This waits for the Fish reciter, the first to need it.
 | On an 8 GB card | Possibly, through `audio.cpp`'s disk-backed experts; 16-24 GB files | 4-bit version reported at about 5.3 GB |
 | Licence | Commercial use free under USD 500,000 revenue; no hosted service | Non-commercial only |
 
-Drama 3 is the target, for IPA; S2-Pro is the fallback. Read both licences
-in full before shipping this. Both run in a separate process, since neither
-belongs in this project's Python environment.
+Drama 3 is the target; S2-Pro is the fallback. Read both licences in full
+before shipping this. Both run in a separate process, since neither belongs
+in this project's Python environment.
+
+### What the trial found
+
+"Hills Like White Elephants" and 17 names from the corpus, on 2026-12-25,
+with `drama3-small`: somebody else's cut-down Drama 3, made for English and
+Japanese, 9.74 GiB. The full one, tried the next day with its experts
+squeezed to Q2_K (15.88 GiB), sounded much better, above all in French, and
+is now the default. It fits in 8 GB with 12 experts of each layer kept on
+the card.
+
+- **It runs in 8 GB,** the small model at about the speed of speech and the full
+  one taking nearly twice as long, peaking near 7.3 GB.
+  That takes three settings: experts pinned in RAM, and the codec both
+  encoding and decoding in pieces. Building against CUDA 13.5 instead of
+  12.9 made no difference to speed.
+- **One speaker per request.** Given several, it dropped whole turns: 13 to
+  23% of the words. Given one, one word in 322. New seeds and the model
+  maker's own sampling settings didn't cure it.
+- **Delivery notes are off by default** (`--notes`). In a blind comparison
+  one listener found the readings with and without them very similar, and
+  the plain text read remarkably well. One listener, one story: this is a
+  default, not a verdict.
+- **Arpabet, not IPA,** though neither holds a name perfectly steady: right
+  all three times for 7 names of 17, against 4 with IPA, 6 from the plain
+  spelling and 11 for Kokoro, going by a transcriber's spellings. The
+  listener thought it better than most English speakers would manage.
+- **Short tags come out too quiet.** "the girl said", sent alone, is read 2
+  to 5 dB low, and the narrator's previous audio as context didn't help. The
+  reciter brings them up to the voice's usual level.
+- **The clip decides the accent.** A French clip gives good French, and
+  English with a French accent. For someone fluent in two languages, one clip
+  holding both, joined by a short gap, with both texts, sounded better than a
+  clip for each. A language missing from the clip still comes out, but with
+  an accent that varies from take to take.
+- **Labels and transcribers can't judge an accent.** Clips are chosen by ear,
+  with `audition`, and what the listener says is kept for every later book.
+- **The sample matters as much as the reader.** One man mangled Paris street
+  names from one 14-second French sample and read them like a native from
+  another. Try several before giving up on a voice.
+- **Foreign words in an English sentence** come out well only if the clip has
+  that language. Failing that, Arpabet was more dependable than cutting in
+  words recorded separately, or having the model reread the line after
+  hearing them (`previous_takes`), which copied the cut's bad timing about
+  half the time. With a good clip none of it was needed. "Pernod" still
+  is spelt out for everyone: even a French clip gave it a hard "d".
+- Not tried: regional accents over a full page.
 
 **Voices** are each cloned from a short reference clip, and the accent
 comes mostly from the clip. Clips have three sources:
@@ -459,8 +506,12 @@ comes mostly from the clip. Clips have three sources:
     - `english_dialects` (CC BY-SA 4.0): Irish, Scottish, Welsh, Northern,
       Midlands and Southern British.
     - GLOBE (CC0): a much larger and more varied set.
+    - LibriTTS-R (CC BY 4.0): about 2,400 volunteers reading novels aloud,
+      mostly American. The one `draft-voices` uses, because the others are
+      people reading out unrelated sentences and the model may copy that
+      too.
 
-   The first two require attribution. None has been checked for American
+   All but GLOBE require attribution. None has been checked for American
    regional accents such as Appalachian.
 
 2. **A clip the user supplies.** Any voice can be named for the narrator or
@@ -472,14 +523,15 @@ comes mostly from the clip. Clips have three sources:
 3. **A designed voice.** Qwen3-TTS can make one from a description, for a
    character nothing else fits.
 
-Casting picks the nearest accent it has and says in `voices.toml` when it
-is only approximate. A mild accent is better than a caricature.
+Casting picks the nearest accent it has and gives the reader's accent in
+`voices.toml`. A mild accent is better than a caricature.
 
 The `comment` tag on published files says the book is read "in the author's
 own voice". With a cloned voice that would read as a claim that the person
 recorded it, so fiction's tag says the voices are synthetic.
 
-**The model is downloaded on first use, after asking.** Lecturer never
+**The model is to be downloaded on first use, after asking.** (Not built:
+`recite` says where it expects the file and stops.) Lecturer never
 ships it: like Kokoro's files, it goes straight from its publisher to the
 user's machine. Unlike Kokoro's, it carries real restrictions and is a
 16-24 GB download, so the first run states the size, the licence's main
@@ -500,15 +552,14 @@ non-interactive run without `--yes` stops, the same as the spend gate on
 **Fish samples its audio.** Unlike Kokoro it can skip, repeat or garble
 words, and can say a name differently from one passage to the next. So:
 
-- Passages of about 300 characters, cut at sentence ends. This is the
+- Passages of at most 300 characters, cut at sentence ends. This is the
   maximum Fish's own service uses.
-- The previous audio as context for the next passage, as their service
-  does by default, reset at each scene so that a fault can't spread.
-- **A length check:** a passage much shorter or longer than its word count
-  predicts is retaken with a new seed. After a few failures it goes to
-  Kokoro and into `review.md`.
-- Audio and seed kept per passage, so that one bad line doesn't cost a
-  whole section, which is the smallest thing that can be redone today.
+- **A check on each take:** one that is much too short or long for its
+  letters, holds a long silence, or is much quieter than its voice usually
+  is gets retaken with a new seed. After four takes the best is used, and
+  the line goes into `audio/<reading>/review.md`.
+- Audio and seed kept per passage in `audio/takes/`, so that one bad line
+  doesn't cost a whole section.
 
 The length check misses single dropped or swapped words. Transcribe the
 test pages once with a speech recogniser to count those. Add transcription
@@ -619,7 +670,8 @@ canon for both runs.
 
 - **Speakers:** `<|speaker:0|>` before each turn, numbered in the order the
   reference clips are given.
-- **Pronunciation:** `<|phoneme_start|>EH1 N JH AH0 N IH1 R<|phoneme_end|>`
+- **Pronunciation** (in the lexicon as `ipa`, turned into Arpabet by
+  `recitation/arpabet.py`): `<|phoneme_start|>EH1 N JH AH0 N IH1 R<|phoneme_end|>`
   replaces one word, with its punctuation outside the tags. Drama 3 also
   takes IPA there: `<|phoneme_start|>ˈɛndʒəˈnɪr<|phoneme_end|>`.
 - **Direction:** `[whispering]`, `[warm and happy]` before the words

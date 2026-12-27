@@ -18,11 +18,27 @@ import numpy as np
 import soundfile
 
 from extraction import Metadata
+from recitation.fish import FishReciter
 from recitation.kokoro import KokoroReciter
 from recitation.lexicon import Lexicon, draft
+from recitation.runner import Runner, RunnerError
+from recitation.voices import VoicesError, load_voices
 from redaction import Manner, Pause, Script, Utterance
 
-__all__ = ["KokoroReciter", "Lexicon", "Reciter", "draft", "publish", "recite"]
+__all__ = [
+    "FishReciter",
+    "KokoroReciter",
+    "Lexicon",
+    "Reciter",
+    "Runner",
+    "RunnerError",
+    "VoicesError",
+    "doubts",
+    "draft",
+    "load_voices",
+    "publish",
+    "recite",
+]
 
 # Breathing room between utterances, in seconds: a paragraph break gets a
 # proper pause and a change of scene a long one, the pivot into or out of an
@@ -38,6 +54,9 @@ class Reciter(Protocol):
 
     sample_rate: int
     fingerprint: str  # engine + settings; part of each section's signature
+
+    # A reciter may also have ``begin()``, called before each section, and
+    # ``finish()``, which returns what a person should check in it.
 
     def utter(self, utterance: Utterance) -> np.ndarray | None: ...
 
@@ -76,6 +95,8 @@ def recite(
         if path.exists() and path.stat().st_size > 0 and _stamped(sig_path) == signature:
             log(f"kept '{section.title}' (unchanged)")
             continue
+        if begin := getattr(reciter, "begin", None):
+            begin()
         pieces: list[np.ndarray] = []
         previous: Utterance | None = None
         for utterance in section.utterances:
@@ -90,9 +111,10 @@ def recite(
             continue
         samples = np.concatenate(pieces)
         soundfile.write(path, samples, reciter.sample_rate, subtype="PCM_16")
-        sig_path.write_text(
-            json.dumps({"reciter": reciter.fingerprint, "sha256": signature}, indent=1)
-        )
+        stamp = {"reciter": reciter.fingerprint, "sha256": signature}
+        if (finish := getattr(reciter, "finish", None)) and (doubts := finish()):
+            stamp["doubts"] = doubts
+        sig_path.write_text(json.dumps(stamp, indent=1, ensure_ascii=False))
         log(f"recited '{section.title}': {len(samples) / reciter.sample_rate / 60:.1f} minutes")
     return audio_dir
 
@@ -103,6 +125,15 @@ def _stamped(sig_path: Path) -> str | None:
         return json.loads(sig_path.read_text())["sha256"]
     except (OSError, ValueError, KeyError):
         return None
+
+
+def doubts(audio_dir: Path) -> dict[str, list[str]]:
+    """What the reciter left for a person to check, by section file name."""
+    found = {}
+    for sig_path in sorted(audio_dir.glob("*.sig")):
+        if listed := json.loads(sig_path.read_text()).get("doubts"):
+            found[sig_path.stem] = listed
+    return found
 
 
 def _signature(section, reciter: Reciter) -> str:

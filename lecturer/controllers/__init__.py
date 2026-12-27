@@ -1,5 +1,6 @@
 """One cement ``Controller`` per verb, aggregated for ``Lecturer.Meta.handlers``."""
 
+from lecturer.controllers.audition import Audition
 from lecturer.controllers.base import Base
 from lecturer.controllers.cast import DraftCast
 from lecturer.controllers.classical import DraftClassical, PromoteClassical
@@ -10,6 +11,7 @@ from lecturer.controllers.lexicon import DraftLexicon
 from lecturer.controllers.publish import Publish
 from lecturer.controllers.recite import Recite
 from lecturer.controllers.redact import Redact
+from lecturer.controllers.voices import DraftVoices
 
 # Order matters here, but counterintuitively backwards: cement's
 # ArgparseController._setup_controllers resolves siblings nested on the same
@@ -27,6 +29,8 @@ HANDLERS = [
     DraftLexicon,
     Publish,
     Recite,
+    Audition,
+    DraftVoices,
     EstimateGloss,
     Redact,
     DraftCast,
@@ -35,11 +39,13 @@ HANDLERS = [
 
 __all__ = [
     "HANDLERS",
+    "Audition",
     "Base",
     "Credits",
     "DraftCast",
     "DraftClassical",
     "DraftLexicon",
+    "DraftVoices",
     "EstimateGloss",
     "Extract",
     "PromoteClassical",
