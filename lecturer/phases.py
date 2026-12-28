@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from extraction import Extraction, UnsupportedFormatError, extract, read_metadata
+from extraction import Extraction, UnsupportedFormatError, extract
 from kinds import Job, KindError, TextType, load_type, reading_named, variant_named
 from lecturer.figures import FIGURES, FiguresError, settle_figures
 from lecturer.io import (
@@ -19,12 +19,13 @@ from lecturer.io import (
     write_review,
     write_sections,
 )
-from lecturer.workdir import WORKING_TEXT, prepare_workdir, section_stem
+from lecturer.metadata import MetadataError, draft_metadata, load_metadata
+from lecturer.workdir import METADATA_FILE, WORKING_TEXT, prepare_workdir, section_stem
 from redaction import PROVIDERS, ProviderError, Script, find_notation, price_tokens
 from redaction.dialogue import CastError
 from redaction.ledger import Ledger
-from redaction.providers import AnthropicProvider
-from redaction.usage import append_usage
+from redaction.providers import AnthropicProvider, model_name
+from redaction.usage import append_usage, load_usage
 
 _FISH_MODEL = "~/.cache/lecturer/drama-3/drama-3-backbone-8bit-experts-Q2_K.gguf"
 _DEFAULT_ELOCUTION_DIR = Path.home() / ".config" / "lecturer" / "elocution"
@@ -89,6 +90,8 @@ def _extract_phase(app, directory: Path, document: Path | None) -> Extraction | 
         f"extracted {len(extraction.sections)} sections ({notes} footnotes{marks}) "
         f"into {sections_dir}"
     )
+    if draft_metadata(directory):
+        app.log.info(f"the audio's tags will come from {directory / METADATA_FILE}: check the year")
     if figures.total:
         app.log.info(
             f"{figures.total} picture(s) in {directory / FIGURES}: {figures.breaks} taken as "
@@ -273,7 +276,16 @@ def _report_fish(app, reciter, audio_dir: Path) -> None:
 def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
     from recitation import publish
 
-    metadata = read_metadata((directory / WORKING_TEXT).resolve())
+    kind = load_type(directory)
+    try:
+        draft_metadata(directory)
+        metadata = load_metadata(directory)
+    except MetadataError as error:
+        app.log.error(str(error))
+        app.exit_code = 1
+        return
+    reading = reading_named(kind, variant)
+    usage = load_usage(directory / "gloss_usage.jsonl") if reading.variant.billed else []
     playlist = publish(
         script,
         directory,
@@ -282,7 +294,10 @@ def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
         skip=skip,
         variant=variant,
         metadata=metadata,
-        comment=load_type(directory).comment,
+        suffix=reading.suffix,
+        tagged=(directory / METADATA_FILE).stat().st_mtime,
+        comment=" ".join(filter(None, (kind.comment, metadata.comment))),
+        glossed_by=list(dict.fromkeys(model_name(run.provider_label) for run in usage)),
     )
     if playlist is None:
         app.log.warning("nothing to publish: no recited sections found")

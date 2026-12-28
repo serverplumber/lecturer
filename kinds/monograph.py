@@ -57,7 +57,8 @@ class Monograph:
     name = "monograph"
     variants: tuple[Variant, ...] = (BOOK, GLOSSED, VERBATIM)
     readings: tuple[Reading, ...] = tuple(
-        Reading(variant.name, variant) for variant in (BOOK, GLOSSED, VERBATIM)
+        Reading(variant.name, variant, "" if variant == BOOK else f" ({variant.name})")
+        for variant in (BOOK, GLOSSED, VERBATIM)
     )
     default = BOOK
     # Metadata is otherwise a dry list of facts about someone else's book, so

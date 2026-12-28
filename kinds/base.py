@@ -37,11 +37,13 @@ class Reading:
     """One way of reciting a script, into ``audio/<name>/``.
 
     Usually a variant read as it stands. Two readings may share a variant,
-    and differ in who speaks.
+    and differ in who speaks. ``suffix`` follows the book's title on the
+    ``.m4b``, to tell a listener which reading it is.
     """
 
     name: str
     variant: Variant
+    suffix: str = ""
 
 
 @dataclass(frozen=True)

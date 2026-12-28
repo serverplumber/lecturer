@@ -32,9 +32,10 @@ than left for a TTS engine to mangle.
   pronunciation lexicon applied at phoneme level, with per-section
   signatures so editing one entry re-renders only the sections that use it.
 - **Publishing** to per-section Opus with an M3U playlist, plus a single
-  chaptered `.m4b` where ffmpeg is available. Tags are read from the source
-  document's own metadata, and left empty rather than guessed where the
-  document doesn't state a field plainly.
+  chaptered `.m4b` where ffmpeg is available. Tags come from the work
+  dir's `metadata.toml`, which `extract` drafts from the document, leaving
+  empty whatever it doesn't state plainly. Edit it and run `publish` again:
+  the files get new tags without being re-encoded.
 
 Three weaving variants fork the output tree and live side by side: `book`
 (notes dropped), `glossed` (notes respoken as asides via an LLM), and

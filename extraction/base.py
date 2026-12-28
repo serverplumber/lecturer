@@ -46,6 +46,7 @@ class Metadata:
     language: str | None = None
     year: str | None = None
     publisher: str | None = None
+    comment: str | None = None  # the user's own; never read from the document
 
 
 @dataclass

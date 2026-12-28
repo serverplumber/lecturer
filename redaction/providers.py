@@ -122,6 +122,17 @@ def family_label(label: str) -> str:
     return _VERSIONED.sub(r"\1", label)
 
 
+def model_name(label: str) -> str:
+    """A label as a person would write it: ``anthropic/claude-opus-5-6`` → "Claude
+    Opus 5.6". A model that isn't Claude keeps its own spelling."""
+    model = label.split("/", 1)[-1]
+    if not model.startswith("claude-"):
+        return model
+    words = [word for word in model.split("-") if not re.fullmatch(r"\d{6,}", word)]  # dates
+    name = " ".join(word.capitalize() for word in words if not word.isdigit())
+    return f"{name} {'.'.join(word for word in words if word.isdigit())}".strip()
+
+
 class AnthropicProvider:
     """``model`` may be a bare family (``claude-opus``), resolved to the newest
     version the account lists — so the default follows new releases without

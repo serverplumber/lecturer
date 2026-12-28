@@ -38,8 +38,8 @@ from redaction.usage import UsageRecord
 
 BOOK = Variant("book")
 GLOSSED = Variant("glossed", billed=True)
-SOLO = Reading("solo", GLOSSED)
-CAST = Reading("cast", GLOSSED)
+SOLO = Reading("solo", GLOSSED, ", narrated")
+CAST = Reading("cast", GLOSSED, ", read by a cast")
 
 # Pages that belong to the volume and not to the story. Matched against the
 # whole title: a chapter can be called "The Index" or "Copyright Infringement".
@@ -65,7 +65,7 @@ _CONTEXT = 60  # characters either side of a picture, in the review
 class Fiction:
     name = "fiction"
     variants: tuple[Variant, ...] = (BOOK, GLOSSED)
-    readings: tuple[Reading, ...] = (Reading("book", BOOK), SOLO, CAST)
+    readings: tuple[Reading, ...] = (Reading("book", BOOK, ", narrated"), SOLO, CAST)
     default = BOOK
     comment = (
         "Made with Lecturer (https://github.com/serverplumber/lecturer), an open-source "

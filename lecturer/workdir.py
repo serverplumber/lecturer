@@ -11,6 +11,7 @@ from pathlib import Path
 from kinds import TYPE_FILE, KindError, load_type
 
 WORKING_TEXT = "working_text"
+METADATA_FILE = "metadata.toml"
 
 
 def slugify(text: str) -> str:
@@ -74,7 +75,7 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
     print(
         f"{directory} currently holds '{existing.name}';\n"
         f"replacing it with '{document.name}' rebuilds everything: "
-        f"sections/, redactions/, audio/ and {TYPE_FILE} will be removed\n"
+        f"sections/, redactions/, audio/, {TYPE_FILE} and {METADATA_FILE} will be removed\n"
         "(caches, casts, figures/ and lexicon.json are kept — delete them yourself if they "
         "belong to the old book)."
     )
@@ -89,6 +90,7 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
     for derived in ("sections", "redactions", "audio"):
         shutil.rmtree(directory / derived, ignore_errors=True)
     (directory / TYPE_FILE).unlink(missing_ok=True)
+    (directory / METADATA_FILE).unlink(missing_ok=True)
     existing.unlink(missing_ok=True)
     link.unlink(missing_ok=True)
     return True

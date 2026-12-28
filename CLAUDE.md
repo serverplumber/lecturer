@@ -687,8 +687,13 @@ something unverifiable, that's the thing to push back on.
   and durations, and — when ffmpeg is on PATH — a single chaptered `.m4b`
   audiobook per variant (the universal format; AirDrop it to a phone and
   Books treats it right). Both the Opus files and the `.m4b` carry real
-  tags — title, artist/album_artist, album, date, genre — read from the
-  source document's own metadata (`extraction.read_metadata`: an EPUB's OPF
+  tags — title, artist, album, date, genre — read from `metadata.toml` in
+  the work dir (`lecturer/metadata.py`), which `extract` drafts from the
+  document and nothing rewrites, since it is then the user's to correct;
+  `publish` drafts it for a book extracted before it existed. `album_artist`
+  credits what made the audiobook: Lecturer, the glossing models in
+  `gloss_usage.jsonl` (glossed scripts only) and the voice's model. The
+  document's own metadata comes from `extraction.read_metadata` (an EPUB's OPF
   `<metadata>` block, filtering `dc:creator` to `opf:role="aut"` so a
   translator credit doesn't end up as a co-author; a PDF's trailer Info
   dictionary, trusting `creationDate` for the year since a born-digital PDF
@@ -697,7 +702,8 @@ something unverifiable, that's the thing to push back on.
   instead). Every field is left `None` rather than guessed when the
   document doesn't state it plainly, the same abstain-over-guess posture as
   `sniff_style`. One field is spent on the software itself: every file's
-  `comment` tag credits Lecturer with a link back to the repo — the one
+  `comment` tag credits Lecturer with a link back to the repo, followed by
+  whatever `metadata.toml` has under `comment` — the one
   part of "fill in every field" that isn't a fact about someone else's
   book. Confirmed with `ffprobe -show_entries stream_tags`/`format_tags`
   rather than trusting exit codes: libsndfile's OGG/Opus writer does honour
@@ -710,8 +716,10 @@ something unverifiable, that's the thing to push back on.
   before they reach the `.m4b`'s `FFMETADATA1` file, chapter titles
   included — previously unescaped, latent since no title so far has
   actually contained one of those characters. Bound by the same WAV-mtime
-  gate as the rest of `publish`: an already-built `.m4b`/`.opus` doesn't
-  regain tags on a plain re-run; delete it to force a rebuild. `--voice`
+  gate as the rest of `publish`, except that files older than
+  `metadata.toml` get new tags, by an ffmpeg stream copy (`_retag`). That
+  pass is also the only way to an Opus `album_artist`, which libsndfile
+  can't write, so without ffmpeg Opus files go without one. `--voice`
   takes a name or a weighted blend of style vectors (default
   `af_kore+af_aoede`; af_heart/af_bella glottal-pause before vowel-initial
   words — measure, don't trust ears alone). Tagged languages Kokoro was
