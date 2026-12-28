@@ -16,6 +16,7 @@ dependencies = [
     "pyarrow>=27.0.0",
     "pymupdf>=1.28.0",
     "soundfile>=0.14.0",
+    "soxr>=1.2.0",
     "tinycss2>=1.5.1",
     "tomlkit>=0.15.1",
 ]

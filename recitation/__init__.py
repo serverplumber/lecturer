@@ -16,6 +16,7 @@ from typing import Protocol
 
 import numpy as np
 import soundfile
+import soxr
 
 from extraction import Metadata
 from recitation.fish import FishReciter
@@ -352,6 +353,9 @@ def _escape_ffmetadata(value: str) -> str:
     return _FFMETADATA_ESCAPE.sub(r"\\\1", value)
 
 
+_OPUS_RATES = (8000, 12000, 16000, 24000, 48000)  # Fish's 44100 isn't one
+
+
 def _convert(
     wav: Path,
     opus: Path,
@@ -367,12 +371,14 @@ def _convert(
     the Vorbis comment header in at that point for a streamed OGG write.
     """
     partial = opus.with_suffix(".opus.part")
+    given = soundfile.info(wav).samplerate
+    rate = given if given in _OPUS_RATES else max(_OPUS_RATES)
     with (
         soundfile.SoundFile(wav) as source,
         soundfile.SoundFile(
             partial,
             "w",
-            samplerate=source.samplerate,
+            samplerate=rate,
             channels=source.channels,
             format="OGG",
             subtype="OPUS",
@@ -388,9 +394,14 @@ def _convert(
             sink.artist = metadata.author
         if metadata and metadata.year:
             sink.date = metadata.year
+        resampler = soxr.ResampleStream(given, rate, source.channels) if rate != given else None
         while True:
             block = source.read(1 << 20, dtype="float32")
-            if not len(block):
-                break
+            last = not len(block)
+            if resampler is not None:
+                # The last, empty block lets out what the resampler was holding.
+                block = resampler.resample_chunk(block, last=last)
             sink.write(block)
+            if last:
+                break
     partial.rename(opus)
