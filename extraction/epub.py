@@ -234,6 +234,28 @@ def read_metadata(document: Path) -> Metadata:
     )
 
 
+def read_cover(document: Path) -> bytes | None:
+    """The picture the OPF names as the cover: EPUB3 marks the item itself, and
+    EPUB2 points to it from a ``<meta name="cover">``."""
+    with zipfile.ZipFile(document) as archive:
+        opf_path = _opf_path(archive)
+        opf = ElementTree.fromstring(archive.read(opf_path))
+        named = {
+            meta.get("content")
+            for meta in opf.findall(".//opf:metadata/opf:meta", _OPF_NS)
+            if meta.get("name") == "cover"
+        }
+        items = opf.findall(".//opf:manifest/opf:item", _OPF_NS)
+        marked = [item for item in items if "cover-image" in item.get("properties", "").split()]
+        for item in marked or [item for item in items if item.get("id") in named]:
+            path = posixpath.join(posixpath.dirname(opf_path), unquote(item.get("href", "")))
+            try:
+                return archive.read(posixpath.normpath(path))
+            except KeyError:
+                continue
+    return None
+
+
 def _dc_text(meta: ElementTree.Element, tag: str) -> str | None:
     element = meta.find(f"dc:{tag}", _DC_NS)
     return element.text.strip() if element is not None and element.text else None

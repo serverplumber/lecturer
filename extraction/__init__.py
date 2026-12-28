@@ -15,6 +15,7 @@ from extraction.base import (
     UnsupportedFormatError,
 )
 from extraction.epub import EpubExtractor
+from extraction.epub import read_cover as _epub_cover
 from extraction.epub import read_metadata as _epub_metadata
 from extraction.pdf import PdfExtractor
 from extraction.pdf import read_metadata as _pdf_metadata
@@ -30,6 +31,7 @@ __all__ = [
     "Section",
     "UnsupportedFormatError",
     "extract",
+    "read_cover",
     "read_metadata",
 ]
 
@@ -58,3 +60,8 @@ def read_metadata(document: Path) -> Metadata:
     if suffix not in _METADATA_READERS:
         raise UnsupportedFormatError(suffix)
     return _METADATA_READERS[suffix](document)
+
+
+def read_cover(document: Path) -> bytes | None:
+    """The document's own cover. A PDF never says which picture that would be."""
+    return _epub_cover(document) if document.suffix.lower() == ".epub" else None

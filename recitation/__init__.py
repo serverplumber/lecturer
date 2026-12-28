@@ -23,6 +23,7 @@ from recitation.fish import FishReciter
 from recitation.kokoro import KokoroReciter
 from recitation.lexicon import Lexicon, draft
 from recitation.runner import Runner, RunnerError
+from recitation.tags import retag
 from recitation.voices import VoicesError, load_voices
 from redaction import Manner, Pause, Script, Utterance
 
@@ -192,7 +193,7 @@ def publish(
     variant: str = "book",
     metadata: Metadata | None = None,
     suffix: str = "",
-    tagged: float = 0.0,
+    cover: bytes | None = None,
     comment: str = "",
     glossed_by: Sequence[str] = (),
 ) -> Path | None:
@@ -203,9 +204,9 @@ def publish(
     order. Conversion streams block-wise (a ninety-minute WAV must never
     sit in memory) and is skipped when the Opus is already newer than its
     WAV. ``metadata`` (the book's title, author, year and publisher) is
-    embedded as tags in both the Opus files and the ``.m4b``, and ``tagged``
-    is when it last changed: files older than that get new tags without being
-    encoded again. ``suffix`` follows the title on the ``.m4b``, so that two
+    embedded as tags in both the Opus files and the ``.m4b``, and so is
+    ``cover``, a JPEG or PNG. Files with other tags than these get new ones
+    without being encoded again. ``suffix`` follows the title on the ``.m4b``, so that two
     readings of a book can be told apart in a library. ``comment`` goes
     into the comment tag of both, and ``glossed_by`` names the models
     credited beside the voice's own.
@@ -233,15 +234,12 @@ def publish(
     retagged = 0
     for (wav, _, title), track in zip(entries, tracks, strict=True):
         opus = wav.with_suffix(".opus")
-        own = {**tags, "title": title, "track": str(track)}
-        written = opus.stat().st_mtime if opus.exists() else 0.0
-        if written >= max(wav.stat().st_mtime, tagged):
+        own = {**tags, "title": title, "tracknumber": str(track)}
+        if opus.exists() and opus.stat().st_mtime >= wav.stat().st_mtime:
+            retagged += retag(opus, own, cover)
             continue
-        if written >= wav.stat().st_mtime and _retag(opus, own, "ogg"):
-            retagged += 1
-            continue
-        _convert(wav, opus, own)
-        _retag(opus, own, "ogg")  # libsndfile has no album artist to set
+        _convert(wav, opus)
+        retag(opus, own, cover)
         log(
             f"bound '{title}': "
             f"{wav.stat().st_size >> 20} MB wav -> {opus.stat().st_size >> 20} MB opus"
@@ -259,7 +257,7 @@ def publish(
         lines += [f"#EXTINF:{round(duration)},{safe}", wav.with_suffix(".opus").name]
     playlist.write_text("\n".join(lines) + "\n")
     book = audio_dir / f"{directory.resolve().name}_{variant}.m4b"
-    _bind_m4b(entries, book, {**tags, "title": book_title + suffix}, tagged, log)
+    _bind_m4b(entries, book, {**tags, "title": book_title + suffix}, cover, log)
     return playlist
 
 
@@ -282,68 +280,45 @@ def _credit(glossed_by: Sequence[str], reciters: Collection[str]) -> str:
 
 
 def _tags(metadata: Metadata, book_title: str, comment: str, credit: str) -> dict[str, str]:
-    """The tags every published file of a book shares, under ffmpeg's names."""
+    """The tags every published file of a book shares, under the names Opus uses."""
     tags = {
         "album": book_title,
         "artist": metadata.author,
-        "album_artist": credit,
+        "albumartist": credit,
         "genre": "Audiobook",
         "date": metadata.year,
         "comment": comment,
+        "encoder": "Lecturer",
     }
     if metadata.year and metadata.publisher:
         tags["copyright"] = f"{metadata.year} {metadata.publisher}"
     return {name: value for name, value in tags.items() if value}
 
 
-def _retag(path: Path, tags: dict[str, str], container: str) -> bool:
-    """Replace a finished file's tags, leaving its sound and chapters as they are.
-
-    ``False`` without ffmpeg, which is what does it.
-    """
-    if shutil.which("ffmpeg") is None:
-        return False
-    partial = path.with_suffix(f"{path.suffix}.part")
-    command = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path)]
-    command += ["-map", "0:a", "-c", "copy", "-map_chapters", "0"]
-    # The file's and the stream's own tags go. A bare -map_metadata -1 would
-    # take the chapters' titles with them.
-    command += ["-map_metadata:g", "-1", "-map_metadata:s:a", "-1"]
-    for name, value in tags.items():
-        command += ["-metadata", f"{name}={value}"]
-    if container == "mp4":
-        command += ["-movflags", "+faststart"]
-    subprocess.run([*command, "-f", container, str(partial)], check=True)
-    partial.rename(path)
-    return True
-
-
 def _bind_m4b(
     entries: list[tuple[Path, float, str]],
     book: Path,
     tags: dict[str, str],
-    tagged: float,
+    cover: bytes | None,
     log: Callable[[str], None],
 ) -> None:
     """One .m4b per variant — the universal audiobook: AAC with chapter atoms.
 
     Needs ffmpeg; quietly skipped without it (the Opus + playlist remain).
     Rebuilt only when a WAV is newer than the existing file, and otherwise
-    only retagged when its tags are out of date.
+    only retagged when its tags or cover are out of date.
     """
     if shutil.which("ffmpeg") is None:
         log("no ffmpeg on PATH; skipping the .m4b audiobook")
         return
     if book.exists() and all(book.stat().st_mtime >= wav.stat().st_mtime for wav, _, _ in entries):
-        if book.stat().st_mtime < tagged:
-            _retag(book, tags, "mp4")
+        if retag(book, tags, cover):
             log(f"new tags on {book.name}")
         return
     concat = book.with_name(".concat.txt")
     # stems come from slugify, so no quote-escaping gymnastics needed
     concat.write_text("".join(f"file '{wav.resolve().as_posix()}'\n" for wav, _, _ in entries))
     lines = [";FFMETADATA1"]
-    lines += [f"{name}={_escape_ffmetadata(value)}" for name, value in tags.items()]
     position = 0.0
     for _, duration, title in entries:
         lines += [
@@ -394,6 +369,7 @@ def _bind_m4b(
         concat.unlink(missing_ok=True)
         meta.unlink(missing_ok=True)
     partial.rename(book)
+    retag(book, tags, cover)
     log(f"audiobook bound: {book.name} ({book.stat().st_size >> 20} MB, {len(entries)} chapters)")
 
 
@@ -418,12 +394,8 @@ def _escape_ffmetadata(value: str) -> str:
 _OPUS_RATES = (8000, 12000, 16000, 24000, 48000)  # Fish's 44100 isn't one
 
 
-def _convert(wav: Path, opus: Path, tags: dict[str, str]) -> None:
-    """WAV -> Opus, with the tags libsndfile knows how to write.
-
-    Attributes must be set before the first ``write`` — libsndfile bakes
-    the Vorbis comment header in at that point for a streamed OGG write.
-    """
+def _convert(wav: Path, opus: Path) -> None:
+    """WAV -> Opus, at a rate Opus can hold."""
     partial = opus.with_suffix(".opus.part")
     given = soundfile.info(wav).samplerate
     rate = given if given in _OPUS_RATES else max(_OPUS_RATES)
@@ -438,10 +410,6 @@ def _convert(wav: Path, opus: Path, tags: dict[str, str]) -> None:
             subtype="OPUS",
         ) as sink,
     ):
-        sink.software = "Lecturer"
-        for name, value in tags.items():
-            if name != "album_artist":
-                setattr(sink, "tracknumber" if name == "track" else name, value)
         resampler = soxr.ResampleStream(given, rate, source.channels) if rate != given else None
         while True:
             block = source.read(1 << 20, dtype="float32")

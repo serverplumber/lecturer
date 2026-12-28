@@ -1,17 +1,22 @@
-"""``metadata.toml``: what a book's audio files say about it.
+"""``metadata.toml`` and the cover: what a book's audio files say about it.
 
-Drafted from the document by ``extract`` and then the user's to edit, so an
-existing file is never rewritten.
+Both are drafted from the document by ``extract`` and then the user's to
+change, so an existing one is never rewritten.
 """
 
+import shutil
+import subprocess
+import tempfile
 import tomllib
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
 import tomlkit
 
-from extraction import Metadata, read_metadata
-from lecturer.workdir import METADATA_FILE, WORKING_TEXT
+from extraction import Metadata, read_cover, read_metadata
+from lecturer.workdir import COVER, METADATA_FILE, WORKING_TEXT, cover_files
+from recitation.tags import picture_type
 
 _FIELDS = ("title", "author", "year", "publisher", "comment")
 _HEADER = """\
@@ -25,7 +30,7 @@ _NOTES = {
 
 
 class MetadataError(Exception):
-    """``metadata.toml`` can't be used as it stands."""
+    """``metadata.toml``, or the cover, can't be used as it stands."""
 
 
 def draft_metadata(directory: Path) -> bool:
@@ -62,3 +67,51 @@ def load_metadata(directory: Path) -> Metadata:
         if isinstance(value, bool) or not isinstance(value, str | int | date):
             raise MetadataError(f"{path}: {name} should be text in quotes")
     return Metadata(**{name: str(value).strip() or None for name, value in entries.items()})
+
+
+def draft_cover(directory: Path) -> Path | None:
+    """Save the document's own cover, unless there is a cover already."""
+    if cover_files(directory):
+        return None
+    cover = read_cover((directory / WORKING_TEXT).resolve())
+    kind = picture_type(cover) if cover else None
+    if cover is None or kind is None:
+        return None
+    path = directory / f"{COVER}{'.png' if kind == 'image/png' else '.jpg'}"
+    path.write_bytes(cover)
+    return path
+
+
+def load_cover(directory: Path, log: Callable[[str], None]) -> bytes | None:
+    """The picture to publish, if there is one, as a JPEG or PNG.
+
+    Someone who adds a picture beside the document's own cover wants theirs,
+    and of two the later.
+    """
+    covers = cover_files(directory)
+    if not covers:
+        return None
+    chosen = covers[0]
+    if len(covers) > 1:
+        original = read_cover((directory / WORKING_TEXT).resolve())
+        added = [path for path in covers if path.read_bytes() != original]
+        chosen = max(added or covers, key=lambda path: path.stat().st_ctime)
+        log(f"several covers: using {chosen.name}")
+    cover = chosen.read_bytes()
+    return cover if picture_type(cover) else _as_jpeg(chosen)
+
+
+def _as_jpeg(picture: Path) -> bytes:
+    """Any other kind of picture, converted, since audio files hold only two."""
+    if shutil.which("ffmpeg") is None:
+        raise MetadataError(f"{picture} isn't a JPEG or PNG, and converting it needs ffmpeg")
+    with tempfile.TemporaryDirectory() as scratch:
+        # Pictures from the web are often misnamed, and ffmpeg believes the
+        # name; without one it looks at the contents.
+        unnamed = Path(shutil.copyfile(picture, Path(scratch) / "picture"))
+        command = ["ffmpeg", "-loglevel", "error", "-i", str(unnamed), "-frames:v", "1"]
+        command += ["-q:v", "2", "-c:v", "mjpeg", "-f", "image2pipe", "-"]
+        done = subprocess.run(command, capture_output=True, check=False)
+    if done.returncode or picture_type(done.stdout) is None:
+        raise MetadataError(f"{picture} can't be read as a picture")
+    return done.stdout

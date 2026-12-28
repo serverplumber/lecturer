@@ -19,7 +19,13 @@ from lecturer.io import (
     write_review,
     write_sections,
 )
-from lecturer.metadata import MetadataError, draft_metadata, load_metadata
+from lecturer.metadata import (
+    MetadataError,
+    draft_cover,
+    draft_metadata,
+    load_cover,
+    load_metadata,
+)
 from lecturer.workdir import METADATA_FILE, WORKING_TEXT, prepare_workdir, section_stem
 from redaction import PROVIDERS, ProviderError, Script, find_notation, price_tokens
 from redaction.dialogue import CastError
@@ -92,6 +98,8 @@ def _extract_phase(app, directory: Path, document: Path | None) -> Extraction | 
     )
     if draft_metadata(directory):
         app.log.info(f"the audio's tags will come from {directory / METADATA_FILE}: check the year")
+    if cover := draft_cover(directory):
+        app.log.info(f"the book's cover is in {cover}: replace it if you have a better one")
     if figures.total:
         app.log.info(
             f"{figures.total} picture(s) in {directory / FIGURES}: {figures.breaks} taken as "
@@ -278,8 +286,9 @@ def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
 
     kind = load_type(directory)
     try:
-        draft_metadata(directory)
-        metadata = load_metadata(directory)
+        if draft_metadata(directory):
+            draft_cover(directory)
+        metadata, cover = load_metadata(directory), load_cover(directory, app.log.info)
     except MetadataError as error:
         app.log.error(str(error))
         app.exit_code = 1
@@ -295,7 +304,7 @@ def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
         variant=variant,
         metadata=metadata,
         suffix=reading.suffix,
-        tagged=(directory / METADATA_FILE).stat().st_mtime,
+        cover=cover,
         comment=" ".join(filter(None, (kind.comment, metadata.comment))),
         glossed_by=list(dict.fromkeys(model_name(run.provider_label) for run in usage)),
     )

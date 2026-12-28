@@ -705,21 +705,15 @@ something unverifiable, that's the thing to push back on.
   `comment` tag credits Lecturer with a link back to the repo, followed by
   whatever `metadata.toml` has under `comment` — the one
   part of "fill in every field" that isn't a fact about someone else's
-  book. Confirmed with `ffprobe -show_entries stream_tags`/`format_tags`
-  rather than trusting exit codes: libsndfile's OGG/Opus writer does honour
-  `SoundFile.title`/`.artist`/etc. (surfaced as upper-case Vorbis comments,
-  `software` becomes `ENCODER`), but only if set before the first `write()`
-  call, and `ffprobe -show_format` alone won't show them — Opus tags land
-  at the stream level, not the format level, a container-parsing quirk of
-  this ffprobe/libsndfile combination, not evidence they're missing. Titles
-  run through `-metadata`'s escaping rules (`\`, `=`, `;`, `#`, newline)
-  before they reach the `.m4b`'s `FFMETADATA1` file, chapter titles
-  included — previously unescaped, latent since no title so far has
-  actually contained one of those characters. Bound by the same WAV-mtime
-  gate as the rest of `publish`, except that files older than
-  `metadata.toml` get new tags, by an ffmpeg stream copy (`_retag`). That
-  pass is also the only way to an Opus `album_artist`, which libsndfile
-  can't write, so without ffmpeg Opus files go without one. `--voice`
+  book. The book's cover goes in
+  too: `extract` saves an EPUB's own as `cover.jpg` or `.png` in the work
+  dir, the user may add a better one as `cover.` anything (ffmpeg converts what
+  isn't a JPEG or PNG), and a PDF has none unless they do. `recitation/tags.py` writes both with mutagen, into a copy that
+  then replaces the file. `publish` compares what each file holds with what
+  it should, so a changed tag or cover never means encoding again. In
+  `ffprobe`, Opus tags show at the stream level (`-show_entries
+  stream_tags`), not the format level. Chapter titles are escaped (`\`, `=`,
+  `;`, `#`, newline) on their way into ffmpeg's `FFMETADATA1` file. `--voice`
   takes a name or a weighted blend of style vectors (default
   `af_kore+af_aoede`; af_heart/af_bella glottal-pause before vowel-initial
   words — measure, don't trust ears alone). Tagged languages Kokoro was

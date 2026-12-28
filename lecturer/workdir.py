@@ -12,6 +12,7 @@ from kinds import TYPE_FILE, KindError, load_type
 
 WORKING_TEXT = "working_text"
 METADATA_FILE = "metadata.toml"
+COVER = "cover"  # with any extension
 
 
 def slugify(text: str) -> str:
@@ -56,6 +57,11 @@ def prepare_workdir(document: Path, directory: Path) -> Path:
     return copy
 
 
+def cover_files(directory: Path) -> list[Path]:
+    """Every file in the work dir named as the book's cover."""
+    return sorted(path for path in directory.glob(f"{COVER}.*") if path.is_file())
+
+
 def _reconcile(app, document: Path, directory: Path) -> bool:
     """Guard the work dir's identity: one directory, one book.
 
@@ -75,7 +81,8 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
     print(
         f"{directory} currently holds '{existing.name}';\n"
         f"replacing it with '{document.name}' rebuilds everything: "
-        f"sections/, redactions/, audio/, {TYPE_FILE} and {METADATA_FILE} will be removed\n"
+        f"sections/, redactions/, audio/, {TYPE_FILE}, {METADATA_FILE} and the {COVER} "
+        "will be removed\n"
         "(caches, casts, figures/ and lexicon.json are kept — delete them yourself if they "
         "belong to the old book)."
     )
@@ -91,6 +98,8 @@ def _reconcile(app, document: Path, directory: Path) -> bool:
         shutil.rmtree(directory / derived, ignore_errors=True)
     (directory / TYPE_FILE).unlink(missing_ok=True)
     (directory / METADATA_FILE).unlink(missing_ok=True)
+    for cover in cover_files(directory):
+        cover.unlink()
     existing.unlink(missing_ok=True)
     link.unlink(missing_ok=True)
     return True
