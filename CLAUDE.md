@@ -772,8 +772,18 @@ something unverifiable, that's the thing to push back on.
   first, and works by single keys and plain text. Casting a voice changes `voices.toml`; a small part holding the
   chosen reader trades voices with the main one. Everything is kept in
   `auditions/`, so it can be stopped and carried on; without a terminal it
-  only records. A part is settled once its table says `chosen = true`. A voice
-  can also be saved to the company with a note, without casting it.
+  only records. A list of candidates is dropped when the cast's description of
+  the part changes. A part is settled once its table says `chosen = true`. A
+  voice can also be saved to the company with a note, without casting it.
+
+- `audition-review -o <dir>` — novels only, free: hearing the cast side by
+  side (`lecturer/controllers/audition_review.py`), women then men, lowest
+  first, so the easiest to confuse come together. `j`/`k` go round, `b` plays
+  a voice back to back with the one most like it, `c` auditions others for the
+  part. It lists the pairs that measure alike, those who talk to each other
+  most first. `recitation/likeness.py` measures timbre from the Fish
+  recordings, not the clips, since Fish shifts pitch by up to three semitones;
+  its docstring has the trial. It says where to listen and never recasts.
 
 - **The company** (`recitation/company.py`) is the readers somebody has
   listened to, upstream of any book, as the sigla canon is for citations:

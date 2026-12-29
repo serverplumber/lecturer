@@ -1,6 +1,7 @@
 """One cement ``Controller`` per verb, aggregated for ``Lecturer.Meta.handlers``."""
 
 from lecturer.controllers.audition import Audition
+from lecturer.controllers.audition_review import AuditionReview
 from lecturer.controllers.base import Base
 from lecturer.controllers.cast import DraftCast
 from lecturer.controllers.classical import DraftClassical, PromoteClassical
@@ -32,6 +33,7 @@ HANDLERS = [
     DraftFigures,
     Publish,
     Recite,
+    AuditionReview,
     Audition,
     DraftVoices,
     FindReaders,
@@ -44,6 +46,7 @@ HANDLERS = [
 __all__ = [
     "HANDLERS",
     "Audition",
+    "AuditionReview",
     "Base",
     "Credits",
     "DraftCast",

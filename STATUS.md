@@ -354,6 +354,14 @@ this time.
 - A take that repeats a phrase passes every check if its length is plausible.
 - There is no way to say "use this take" for one line.
 - Published files don't say that the voices are synthetic.
+- `voices.toml` holds one voice for each part, so a character who speaks in
+  two at once has to be recorded by hand and played as a picture's answer.
+- The catalogue's accents are often faint: LibriVox volunteers tend to read
+  in a neutral voice. OpenSLR 83 has speakers from Britain and Ireland who
+  name their own dialect. Clips from it can be put in `auditions/` by hand;
+  `find-readers` doesn't look there.
+- What `recitation/likeness.py` calls alike was set from which recordings
+  share a reader, not from what listeners confuse.
 
 ### Loose ends in pictures
 

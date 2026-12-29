@@ -8,6 +8,7 @@ it. ``[narrator]`` reads everything nobody else does; the others are named
 by a character's id in the cast.
 """
 
+import copy
 import hashlib
 import shutil
 import tomllib
@@ -107,10 +108,15 @@ def recast(directory: Path, name: str, reader: Reader, clip: Path, lines: int) -
     """Give a part to someone else. The recording it had is left where it is.
 
     If they were already playing something, that part gets this one's old voice.
+    Parts that share this one's recording go on sharing it.
     """
     document = _document(directory)
+    before = document[name]["clip"] if name in document else None
+    sharing = [o for o, table in document.items() if o != name and table.get("clip") == before]
     for other, table in document.items():
-        if other != name and str(table.get("reader")) == reader.id and name in document:
+        if other in (name, *sharing):
+            continue
+        if str(table.get("reader")) == reader.id and name in document:
             document[other] = document[name]
             document[other].pop("chosen", None)
     digest = hashlib.sha256(clip.read_bytes()).hexdigest()[:8]
@@ -119,6 +125,8 @@ def recast(directory: Path, name: str, reader: Reader, clip: Path, lines: int) -
     shutil.copyfile(clip, kept)
     document[name] = _table(reader, f"voices/{kept.name}", lines)
     document[name]["chosen"] = True  # by a person, so there is no need to ask again
+    for other in sharing:
+        document[other] = copy.deepcopy(document[name])
     (directory / VOICES).write_text(tomlkit.dumps(document))
 
 
