@@ -43,6 +43,7 @@ _NEARBY = 4  # lines apart, for two people to be talking to each other
 _OFTEN = 10  # exchanges
 _BETWEEN = 0.5  # seconds between two voices played back to back
 _SEXES = ("female", "male")
+_WOMAN = 165  # Hz and up, when neither the catalogue nor the cast says
 _WORDS = {"female": "woman", "male": "man"}
 _KEYS = {
     "j": "next voice",
@@ -187,12 +188,14 @@ def _hear(directory: Path, home: Path, parts: list[Part], studio: _Studio) -> li
         path = studio.record_cast(first.id, voices[first.id])
         samples, rate = soundfile.read(path, dtype="float32")
         reader = current_reader(directory, first.id, known)
+        about = profile(samples, rate)
         sex = (reader.gender if reader else first.gender).lower()
-        heard.append(_Heard(group, voices[first.id], path, profile(samples, rate), sex))
+        if sex not in _SEXES:
+            sex = "female" if about.pitch >= _WOMAN else "male"
+        heard.append(_Heard(group, voices[first.id], path, about, sex))
     if not heard:
         raise CastingError("nobody has a voice yet: run `lecturer draft-voices`")
-    order = {sex: place for place, sex in enumerate(_SEXES)}
-    return sorted(heard, key=lambda one: (order.get(one.sex, len(order)), one.profile.pitch))
+    return sorted(heard, key=lambda one: (_SEXES.index(one.sex), one.profile.pitch))
 
 
 def _likest(one: _Heard, heard: list[_Heard]) -> _Heard | None:
@@ -258,7 +261,7 @@ def _introduce(
     now = heard[at]
     count = sum(len(spoken[part.id]) for part in now.parts)
     print(
-        f"\n{at + 1} of {len(heard)}: {now.name}, {_WORDS.get(now.sex, 'voice')}, "
+        f"\n{at + 1} of {len(heard)}: {now.name}, {_WORDS[now.sex]}, "
         f"{now.profile.pitch:.0f} hertz, {count} line(s)."
     )
     if likest is not None:
