@@ -22,6 +22,7 @@ from extraction import Metadata
 from recitation.fish import FishReciter
 from recitation.kokoro import KokoroReciter
 from recitation.lexicon import Lexicon, draft
+from recitation.recordings import RecordingError, check_recording, play, voice_level
 from recitation.runner import Runner, RunnerError
 from recitation.tags import retag
 from recitation.voices import VoicesError, load_voices
@@ -32,6 +33,7 @@ __all__ = [
     "KokoroReciter",
     "Lexicon",
     "Reciter",
+    "RecordingError",
     "Runner",
     "RunnerError",
     "VoicesError",
@@ -84,7 +86,14 @@ def recite(
     naming the reciter and hashing the section's utterances — a re-run
     keeps what is unchanged and overwrites what a new script, voice, or
     speed has made stale.
+
+    An utterance with a recording of its own has that played, at the level of
+    the voices around it, and never reaches the reciter.
     """
+    spoken = [section for section in script.sections if not skip(section.title)]
+    # All of them now, rather than hours in, at the first one that won't open.
+    for clip in {u.clip for section in spoken for u in section.utterances if u.clip}:
+        check_recording(clip)
     audio_dir = directory / "audio" / variant
     audio_dir.mkdir(parents=True, exist_ok=True)
     for index, section in enumerate(script.sections, start=1):
@@ -100,17 +109,30 @@ def recite(
         if begin := getattr(reciter, "begin", None):
             begin()
         pieces: list[np.ndarray] = []
+        voices: list[np.ndarray] = []
+        played: list[int] = []
         previous: Utterance | None = None
         for utterance in section.utterances:
-            audio = reciter.utter(utterance)
+            if utterance.clip is not None:
+                audio = play(utterance.clip, reciter.sample_rate)
+            else:
+                audio = reciter.utter(utterance)
             if audio is None:
                 continue
             if previous is not None:
                 pieces.append(_pause(previous, utterance, reciter.sample_rate))
+            if utterance.clip is not None:
+                played.append(len(pieces))
+            else:
+                voices.append(audio)
             pieces.append(audio)
             previous = utterance
         if not pieces:
             continue
+        if played and (usual := voice_level(voices)):
+            for at in played:
+                level = voice_level([pieces[at]]) or usual
+                pieces[at] = np.clip(pieces[at] * (usual / level), -0.98, 0.98)
         samples = np.concatenate(pieces)
         soundfile.write(path, samples, reciter.sample_rate, subtype="PCM_16")
         stamp = {"reciter": reciter.fingerprint, "sha256": signature}
@@ -167,6 +189,7 @@ def _performance(utterance: Utterance) -> list[dict[str, str]]:
         "direction": utterance.direction,
         "spoken_in": utterance.spoken_in,
         "pause": utterance.pause,
+        "clip": hashlib.sha256(utterance.clip.read_bytes()).hexdigest() if utterance.clip else None,
     }
     present = {name: value for name, value in fields.items() if value}
     return [present] if present else []

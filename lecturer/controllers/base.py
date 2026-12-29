@@ -4,6 +4,7 @@ from cement import Controller
 
 from kinds import load_type
 from lecturer.arguments import _OUTPUT_ARGUMENT
+from lecturer.figures import speak_pictures
 from lecturer.phases import (
     _elocution_dir,
     _extract_phase,
@@ -58,7 +59,7 @@ class Base(Controller):
             elocution_dir=_elocution_dir(self.app),
             log=self.app.log.info,
         )
-        script = _redact_phase(self.app, directory, job)
+        script = speak_pictures(_redact_phase(self.app, directory, job), directory)
         variant = kind.default.name
         _recite_phase(self.app, directory, script, variant, skip=kind.skip)
         _publish_phase(self.app, directory, script, variant, skip=kind.skip)

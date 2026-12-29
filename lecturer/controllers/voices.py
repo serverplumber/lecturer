@@ -7,6 +7,7 @@ from cement import Controller
 from kinds import KindError, load_type
 from kinds.fiction import GLOSSED, Fiction
 from lecturer.arguments import _OUTPUT_ARGUMENT
+from lecturer.figures import FiguresError, speak_pictures
 from lecturer.io import read_redactions
 from lecturer.phases import _company_dir
 from lecturer.workdir import _existing_workdir
@@ -16,7 +17,7 @@ from recitation.company import load_company
 from recitation.voices import NARRATOR, VOICES, add_voices, cast_already
 from redaction import Utterance
 from redaction.dialogue import CAST_DIR, CAST_FILE, Cast, CastError, load_cast
-from redaction.dialogue.cast import UNKNOWN
+from redaction.dialogue.cast import DESCRIBER, UNKNOWN
 
 
 class DraftVoices(Controller):
@@ -39,7 +40,7 @@ class DraftVoices(Controller):
             return
         try:
             self._draft(directory)
-        except (CastError, CastingError, KindError, VoicesError) as error:
+        except (CastError, CastingError, FiguresError, KindError, VoicesError) as error:
             self.app.log.error(str(error))
             self.app.exit_code = 1
 
@@ -78,7 +79,10 @@ class DraftVoices(Controller):
 
 
 def parts_to_play(directory: Path) -> tuple[list[Part], dict[str, list[Utterance]]]:
-    """The narrator and everyone who speaks, and the lines each of them has."""
+    """The narrator and everyone who speaks, and the lines each of them has.
+
+    Whoever describes the pictures comes last, if any are described.
+    """
     kind = load_type(directory)
     if not isinstance(kind, Fiction):
         raise KindError(f"only fiction has a cast, and {directory} holds a {kind.name}")
@@ -94,16 +98,29 @@ def parts_to_play(directory: Path) -> tuple[list[Part], dict[str, list[Utterance
     if script is None:
         raise KindError("nobody knows who speaks yet: run `lecturer redact --llm` first")
     lines: dict[str, list[Utterance]] = {NARRATOR: []}
-    for section in script.sections:
+    for section in speak_pictures(script, directory).sections:
         if kind.skip(section.title):
             continue
         for line in section.utterances:
+            if line.clip is not None:
+                continue
             if line.speaker in (None, UNKNOWN, cast.narrator):
                 lines[NARRATOR].append(line)
             else:
                 lines.setdefault(line.speaker, []).append(line)
-    speakers = Counter({name: len(said) for name, said in lines.items() if name != NARRATOR})
-    return _parts(cast, speakers), lines
+    speakers = Counter(
+        {n: len(said) for n, said in lines.items() if n not in (NARRATOR, DESCRIBER)}
+    )
+    parts = _parts(cast, speakers)
+    if DESCRIBER in lines:
+        parts.append(_describer(parts[0]))
+    return parts, lines
+
+
+def _describer(narrator: Part) -> Part:
+    """Somebody who won't be taken for the narrator."""
+    other = {"male": "female", "female": "male"}.get(narrator.gender.lower(), "")
+    return Part(DESCRIBER, other, "calm", {})
 
 
 def _parts(cast: Cast, lines: Counter[str]) -> list[Part]:

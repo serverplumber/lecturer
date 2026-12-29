@@ -17,6 +17,7 @@ from cement import Controller
 from kinds import KindError
 from lecturer.arguments import _OUTPUT_ARGUMENT
 from lecturer.controllers.voices import parts_to_play
+from lecturer.figures import FiguresError
 from lecturer.phases import _company_dir, _fish
 from lecturer.workdir import _existing_workdir
 from recitation import FishReciter, Lexicon, RunnerError, VoicesError
@@ -109,7 +110,14 @@ class Audition(Controller):
             return
         try:
             self._audition(directory)
-        except (CastError, CastingError, KindError, RunnerError, VoicesError) as error:
+        except (
+            CastError,
+            CastingError,
+            FiguresError,
+            KindError,
+            RunnerError,
+            VoicesError,
+        ) as error:
             self.app.log.error(str(error))
             self.app.exit_code = 1
 

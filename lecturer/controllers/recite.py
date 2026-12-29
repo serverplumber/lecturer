@@ -40,6 +40,15 @@ class Recite(Controller):
                 },
             ),
             (
+                ["--no-descriptions"],
+                {
+                    "help": "leave out the descriptions of pictures (words the book "
+                    "prints as pictures are still read)",
+                    "action": "store_false",
+                    "dest": "descriptions",
+                },
+            ),
+            (
                 ["--voice"],
                 {
                     "help": "Kokoro voice, or a blend like af_kore+af_aoede "

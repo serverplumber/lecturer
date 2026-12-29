@@ -12,9 +12,9 @@ from lecturer.arguments import (
     _SPENDING_ARGUMENTS,
 )
 from lecturer.phases import _extract_phase, _provider, _section_skip
-from lecturer.spend import confirm_most
+from lecturer.spend import ask_and_record, confirm_most
 from lecturer.workdir import _existing_workdir, section_stem
-from redaction import DEFAULT_MODELS, Provider, ProviderError, Script, price_tokens
+from redaction import DEFAULT_MODELS, Provider, ProviderError, Script
 from redaction.dialogue import (
     CAST_DIR,
     CAST_FILE,
@@ -26,7 +26,6 @@ from redaction.dialogue import (
     write_cast,
 )
 from redaction.providers import AnthropicProvider
-from redaction.usage import append_usage, new_record
 
 
 class DraftCast(Controller):
@@ -89,7 +88,9 @@ class DraftCast(Controller):
             self.app.exit_code = 1
             return
         for path, title, text in wanted:
-            survey = self._survey(provider, directory, text)
+            survey = ask_and_record(
+                self.app, provider, directory / "cast_usage.jsonl", SURVEY_SYSTEM, text, Survey
+            )
             if survey is None:
                 self.app.log.error(f"no usable answer for {title or 'the book'}; nothing written")
                 self.app.exit_code = 1
@@ -130,33 +131,6 @@ class DraftCast(Controller):
         return confirm_most(
             self.app, provider, "read the text and draft the cast", Survey.__name__, texts, tokens
         )
-
-    def _survey(self, provider: Provider, directory: Path, text: str) -> Survey | None:
-        names = (
-            "input_tokens",
-            "output_tokens",
-            "truncated",
-            "cache_creation_input_tokens",
-            "cache_read_input_tokens",
-        )
-        before = {name: getattr(provider, name, 0) for name in names}
-        survey = provider.ask(SURVEY_SYSTEM, text, Survey)
-        spent = {name: getattr(provider, name, 0) - before[name] for name in names}
-        append_usage(
-            directory / "cast_usage.jsonl",
-            new_record(provider_label=provider.label, calls=1, **spent),
-        )
-        dollars = price_tokens(
-            provider.label.partition("/")[2],
-            input_tokens=spent["input_tokens"],
-            output_tokens=spent["output_tokens"],
-        )
-        cost = f"${dollars:.2f}" if dollars is not None else "no pricing on file"
-        self.app.log.info(
-            f"billed {spent['input_tokens']} input + {spent['output_tokens']} output tokens "
-            f"on {provider.label} (real cost: {cost})"
-        )
-        return survey
 
 
 def _story_path(directory: Path, index: int, title: str) -> Path:

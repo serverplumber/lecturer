@@ -309,8 +309,8 @@ the stylesheet. `extraction/gaps.py` lists what it misses.
 Pictures in EPUBs are lifted out into the work dir's `figures/`, each once,
 with the sentences it appears in. Someone who can see it, or a model,
 writes what to say in its place or drops in a recording. A picture that is
-only a divider is flagged as a scene break, by code or by hand. Still to
-do: speaking the answers, and pictures in PDFs.
+only a divider is flagged as a scene break, by code or by hand. The answers
+are spoken when the book is recited. Still to do: pictures in PDFs.
 
 **A part** handles one kind of content: it interprets it, offers ways of
 speaking it, checks the result and says what belongs in `review.md`. The

@@ -7,6 +7,7 @@ from lecturer.controllers.classical import DraftClassical, PromoteClassical
 from lecturer.controllers.credits import Credits
 from lecturer.controllers.estimate import EstimateGloss
 from lecturer.controllers.extract import Extract
+from lecturer.controllers.figures import DraftFigures
 from lecturer.controllers.lexicon import DraftLexicon
 from lecturer.controllers.publish import Publish
 from lecturer.controllers.readers import FindReaders
@@ -28,6 +29,7 @@ HANDLERS = [
     PromoteClassical,
     DraftClassical,
     DraftLexicon,
+    DraftFigures,
     Publish,
     Recite,
     Audition,
@@ -46,6 +48,7 @@ __all__ = [
     "Credits",
     "DraftCast",
     "DraftClassical",
+    "DraftFigures",
     "DraftLexicon",
     "DraftVoices",
     "EstimateGloss",

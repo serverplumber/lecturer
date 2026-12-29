@@ -24,7 +24,7 @@ import numpy as np
 from kokoro_onnx import SAMPLE_RATE, Kokoro
 
 from recitation.lexicon import Lexicon
-from redaction import Utterance, point
+from redaction import Manner, Utterance, point
 
 _RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 _MODEL = "kokoro-v1.0.onnx"
@@ -49,6 +49,10 @@ _TONGUES: dict[str, tuple[str, str | None]] = {
     "grc": ("el", None),
     "el": ("el", None),
 }
+
+# Pictures are described in another voice, so that it is plain which words
+# aren't the author's.
+_DESCRIBER = "am_fenrir"  # the nearest in level of the men tried, with no stray pauses
 
 # Kokoro synthesises at most 510 phonemes at a go; fed more, kokoro-onnx
 # splices batches at arbitrary word gaps, which lands mid-sentence in long
@@ -105,6 +109,8 @@ class KokoroReciter:
             # Kinds that point their own scripts pass through here unchanged.
             text = point(text)
             lang, voice = self._lang, self._voice
+            if utterance.manner is Manner.DESCRIPTION:
+                lang, voice = "en-us", _DESCRIBER
         elif utterance.lang in _TONGUES:
             # transliteration-aware routing lives in _route (el falls back to
             # English on Latin script, so those read by Italian rules)

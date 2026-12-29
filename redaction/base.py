@@ -10,6 +10,7 @@ applied in order and each leaves the script closer to performable.
 import re
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from pathlib import Path
 from typing import Protocol, Self
 
 from extraction import Extraction, Footnote
@@ -24,6 +25,7 @@ class Manner(StrEnum):
 
     BODY = "body"
     DIGRESSION = "digression"
+    DESCRIPTION = "description"  # of a picture: nobody in the book is speaking
 
 
 class Pause(StrEnum):
@@ -42,7 +44,9 @@ class Utterance:
     language being spoken where the author has translated it: printed in
     English, said in Spanish. ``speaker`` is ``None`` for the narrator.
     ``direction`` says how to deliver the words, in plain language, and is
-    never spoken itself.
+    never spoken itself. ``clip`` is a recording to play instead of having
+    ``text`` read; it is settled just before reciting, and no script file
+    holds one.
     """
 
     text: str
@@ -52,6 +56,7 @@ class Utterance:
     direction: str | None = None
     spoken_in: str | None = None
     pause: Pause | None = None
+    clip: Path | None = None
 
     def part(self, text: str, *, first: bool, lang: str | None = None) -> Self:
         """A stretch split off this utterance, delivered the same way.

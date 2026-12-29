@@ -3,6 +3,7 @@
 from redaction.dialogue.cast import (
     CAST_DIR,
     CAST_FILE,
+    DESCRIBER,
     SURVEY_SYSTEM,
     Cast,
     CastError,
@@ -17,6 +18,7 @@ from redaction.dialogue.director import Director, Findings
 __all__ = [
     "CAST_DIR",
     "CAST_FILE",
+    "DESCRIBER",
     "SURVEY_SYSTEM",
     "Cast",
     "CastError",

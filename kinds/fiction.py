@@ -25,6 +25,7 @@ from redaction import (
     Estimate,
     FootnoteWeaver,
     LanguageTagger,
+    Manner,
     Pause,
     Provider,
     Redactor,
@@ -57,8 +58,6 @@ _NOT_THE_STORY = re.compile(
     re.IGNORECASE,
 )
 
-# What a dropped picture leaves behind: "her name was , she said".
-_STRANDED = re.compile(r"\s+(?=[,.;:!?…”’)])")  # noqa: RUF001
 _CONTEXT = 60  # characters either side of a picture, in the review
 
 
@@ -197,19 +196,20 @@ class FictionJob:
                 continue
             for figure in section.figures:
                 counts[figure.ref] += section.text.count(figure.marker)
-                if figure.ref not in lines:
+                if figure.open_question and figure.ref not in lines:
                     lines[figure.ref] = (
                         f"{figure.ref}{figure.suffix}, first in {section.title}: "
-                        f"{_context(section.text, figure.marker)}"
+                        f"{_context(section.text, figure.marker)} ({figure.open_question})"
                     )
         findings = []
         text = f"# Review: {self.variant.name}\n"
         if lines:
-            findings.append(f"{len(lines)} picture(s) left out of the audio")
+            findings.append(f"{len(lines)} picture(s) to settle")
             text += (
-                "\n## Pictures left out\n\n"
-                "Nothing speaks a picture yet, so each of these is a gap in the reading. "
-                "They are in `figures/`.\n\n"
+                "\n## Pictures to settle\n\n"
+                "One with nothing to say in its place is a gap in the reading. Answer them "
+                "in `figures/figures.toml`, or run `draft-figures`. The script needn't be "
+                "redacted again afterwards: `recite` reads the answers itself.\n\n"
             )
             text += "".join(
                 f"- {line}" + (f" ({counts[ref]} times)" if counts[ref] > 1 else "") + "\n"
@@ -248,7 +248,7 @@ class FictionJob:
 
 def as_printed(extraction: Extraction) -> Script:
     """The book as one narrator reads it, which is also what a model is shown."""
-    return FootnoteWeaver().redact(_without_markers(extraction))
+    return FootnoteWeaver().redact(_with_breaks(extraction))
 
 
 def _doubts(findings: Findings) -> list[tuple[list[str], str, str, str]]:
@@ -294,11 +294,16 @@ def _doubts(findings: Findings) -> list[tuple[list[str], str, str, str]]:
     ]
 
 
-def _without_markers(extraction: Extraction) -> Script:
-    """One utterance per paragraph, with breaks as pauses and pictures dropped.
+def _with_breaks(extraction: Extraction) -> Script:
+    """One utterance per paragraph, with breaks as pauses and pictures marked.
 
-    A paragraph left with no words is dropped too: it has nothing to say, and
-    a reciter may stumble on bare punctuation. A break before it still counts.
+    A picture inside a sentence is words the author meant to be read there, so
+    its marker stays in the text. One standing alone is described, by somebody
+    other than the narrator, so it is an utterance of its own. What either
+    says is only looked up when the script is recited.
+
+    A paragraph with no words is dropped: it has nothing to say, and a reciter
+    may stumble on bare punctuation. A break before it still counts.
     """
     script = Script.from_extraction(extraction)
     sections = []
@@ -311,23 +316,26 @@ def _without_markers(extraction: Extraction) -> Script:
             if utterance.text.strip() in breaks:
                 broken = True
                 continue
-            text = _without_pictures(utterance.text, pictures)
+            text = utterance.text
             if not ANCHOR.search(text) and not any(char.isalnum() for char in text):
                 continue
             pause = Pause.LONG if broken and utterances else None
-            utterances.append(replace(utterance, text=text, pause=pause))
             broken = False
+            if alone := _only_pictures(text, pictures):
+                shown = [Utterance(marker, Manner.DESCRIPTION) for marker in alone]
+                utterances += [replace(shown[0], pause=pause), *shown[1:]]
+                continue
+            utterances.append(replace(utterance, text=text, pause=pause))
         sections.append(ScriptSection(spoken.title, utterances, spoken.footnotes))
     return Script(sections=sections)
 
 
-def _without_pictures(text: str, markers: list[str]) -> str:
-    present = [marker for marker in markers if marker in text]
-    if not present:
-        return text
-    for marker in present:
-        text = text.replace(marker, " ")
-    return _STRANDED.sub("", " ".join(text.split()))
+def _only_pictures(text: str, markers: list[str]) -> list[str]:
+    """The markers a paragraph is made of, or nothing if it holds anything else."""
+    found = sorted((marker for marker in markers if marker in text), key=text.index)
+    for marker in found:
+        text = text.replace(marker, "")
+    return found if not text.strip() else []
 
 
 def _context(text: str, marker: str) -> str:

@@ -355,6 +355,18 @@ this time.
 - There is no way to say "use this take" for one line.
 - Published files don't say that the voices are synthetic.
 
+### Loose ends in pictures
+
+- `draft-figures` has only been run against a stand-in for the API. The
+  descriptions so far were written by a model in a session, not through the
+  prompt, which is therefore untested.
+- Fish hasn't read a description yet, and Kokoro's reading of them hasn't
+  been judged by ear.
+- A monograph's pictures are laid out in `figures/` but never spoken: the
+  kind puts them back as printed.
+- `review.md` is written by `redact`, so it goes on listing a picture that
+  has been answered since. `extract` gives the current count.
+
 ### Patristic sigla collide with Stephanus
 
 **Gap.** "Apol." and "Leg." in chapter.section form (Justin, Apuleius,

@@ -111,12 +111,15 @@ class Figure(Marked):
     Named by its contents, so one used many times is one entry with many
     markers, and keeps its name when the book is extracted again. ``text``
     is empty, there being nothing a voice could read; ``alt`` is the
-    publisher's own description, where one was written.
+    publisher's own description, where one was written. ``open_question`` is
+    what a person should still settle about it, if anything: extraction can't
+    know, so it is filled in from the work dir's ``figures.toml``.
     """
 
     image: bytes = field(repr=False)
     suffix: str
     alt: str = ""
+    open_question: str = ""
 
     @property
     def marker(self) -> str:

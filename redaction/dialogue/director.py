@@ -21,7 +21,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from redaction.base import Pause, Script, ScriptSection, Utterance
+from redaction.base import Manner, Pause, Script, ScriptSection, Utterance
 from redaction.dialogue.cast import NARRATOR, UNKNOWN, Cast
 from redaction.dialogue.pieces import Piece, cut, quotation_marks
 from redaction.estimate import ChapterEstimate, Estimate, price_tokens
@@ -63,6 +63,8 @@ mostly somebody speaking.
 piece is not in the book's own language.
 - spoken_in= is the language being spoken, only where the author has printed it in \
 translation: the words are English on the page, but the character is speaking Spanish.
+- [figure 1a2b3c4d] stands for words the book prints as a picture. Label the piece \
+as you would if you could read them.
 - After " : " you may add a note on delivery, as a director would tell the actor: \
 what the character wants or is hiding at that moment, read from the whole scene. Keep \
 it under fifteen words.
@@ -272,6 +274,7 @@ class Director:
             numbered = [
                 _Numbered(piece, at)
                 for at, utterance in enumerate(section.utterances)
+                if utterance.manner is not Manner.DESCRIPTION  # not the author's words
                 for piece in cut(utterance.text, mark)
             ]
             scenes = [
@@ -289,7 +292,9 @@ class Director:
             at = numbered[number].utterance
             if at == numbered[number - 1].utterance:
                 continue
-            broken = section.utterances[at].pause is Pause.LONG
+            # Counting any picture passed over on the way, which may hold the break.
+            passed = section.utterances[numbered[number - 1].utterance + 1 : at + 1]
+            broken = any(utterance.pause is Pause.LONG for utterance in passed)
             if broken or number - starts[-1] >= _MAX_PIECES:
                 starts.append(number)
         scenes = []
@@ -421,11 +426,16 @@ def _numbered_text(section: ScriptSection, scenes: list[_Scene], only: _Scene | 
         for number, entry in enumerate(scene.pieces, start=scene.first):
             starts.setdefault(entry.utterance, []).append((number, entry.piece.text))
     paragraphs = []
+    broken = False
     for at, utterance in enumerate(section.utterances):
+        broken = broken or utterance.pause is Pause.LONG
+        if utterance.manner is Manner.DESCRIPTION:
+            continue
         text = utterance.text
         if at in starts:
             text = " ".join(f"[{number}] {words.strip()}" for number, words in starts[at])
-        paragraphs.append(f"* * *\n\n{text}" if utterance.pause is Pause.LONG else text)
+        paragraphs.append(f"* * *\n\n{text}" if broken else text)
+        broken = False
     return "\n\n".join(paragraphs)
 
 

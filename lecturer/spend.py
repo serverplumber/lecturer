@@ -1,11 +1,14 @@
 """Say what a billed run would cost, and ask before spending it."""
 
 import sys
+from collections.abc import Sequence
+from pathlib import Path
 
 from kinds import Job
 from redaction import Provider, check_budget, price_tokens, render_estimate
 from redaction.ledger import Ledger
-from redaction.providers import MAX_OUTPUT_TOKENS
+from redaction.providers import MAX_OUTPUT_TOKENS, Picture, Schema
+from redaction.usage import append_usage, new_record
 
 
 def confirm_job(app, job: Job, llm: Provider) -> bool:
@@ -93,7 +96,13 @@ def _ask_to_proceed(app) -> bool:
 
 
 def confirm_most(
-    app, provider: Provider, action: str, task: str, texts: list[str], tokens: int | None
+    app,
+    provider: Provider,
+    action: str,
+    task: str,
+    texts: list[str],
+    tokens: int | None,
+    each: str = "one story",
 ) -> bool:
     """The same gate for one call per text, whose answers can only be bounded.
 
@@ -101,7 +110,7 @@ def confirm_most(
     provider can't count for free. ``--budget`` is held against the most the
     run could cost.
     """
-    times = "once" if len(texts) == 1 else f"{len(texts)} times, one story at a time"
+    times = "once" if len(texts) == 1 else f"{len(texts)} times, {each} at a time"
     said = f"This will {action}, {times}, on {provider.label}."
     model = provider.label.partition("/")[2]
     reading = None if tokens is None else price_tokens(model, input_tokens=tokens)
@@ -132,3 +141,37 @@ def confirm_most(
         )
         return False
     return _ask_to_proceed(app)
+
+
+def ask_and_record(
+    app,
+    provider: Provider,
+    record: Path,
+    system: str,
+    request: str,
+    schema: type[Schema],
+    images: Sequence[Picture] = (),
+) -> Schema | None:
+    """One billed call, entered in the ``record`` file, with its cost in the log."""
+    names = (
+        "input_tokens",
+        "output_tokens",
+        "truncated",
+        "cache_creation_input_tokens",
+        "cache_read_input_tokens",
+    )
+    before = {name: getattr(provider, name, 0) for name in names}
+    answer = provider.ask(system, request, schema, images=images)
+    spent = {name: getattr(provider, name, 0) - before[name] for name in names}
+    append_usage(record, new_record(provider_label=provider.label, calls=1, **spent))
+    dollars = price_tokens(
+        provider.label.partition("/")[2],
+        input_tokens=spent["input_tokens"],
+        output_tokens=spent["output_tokens"],
+    )
+    cost = f"${dollars:.2f}" if dollars is not None else "no pricing on file"
+    app.log.info(
+        f"billed {spent['input_tokens']} input + {spent['output_tokens']} output tokens "
+        f"on {provider.label} (real cost: {cost})"
+    )
+    return answer

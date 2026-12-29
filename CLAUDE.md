@@ -56,9 +56,10 @@ something unverifiable, that's the thing to push back on.
   `glossed` and `verbatim` treat footnotes, and what goes into `review.md`.
   `fiction.py`: `book` is one narrator and no model; `glossed` adds who
   speaks each line and how (see `redaction/dialogue/`). Scene breaks
-  become long pauses, notes are read in place, and pictures are left out and
-  listed in `review.md`. It leaves out `SeamMender` and `Elocutor`, which
-  damage dialogue; the rest is planned in `docs/planned/fiction.md`.
+  become long pauses, notes are read in place, and pictures are spoken from
+  `figures.toml` (see `lecturer/figures.py` below). It leaves out
+  `SeamMender` and `Elocutor`, which damage dialogue; the rest is planned in
+  `docs/planned/fiction.md`.
   `extract --type fiction` records the kind in the work dir's `type.toml`;
   without that file it is a monograph. Asking a kind for something it
   doesn't do raises `KindError`. Kinds never import each other; what they
@@ -802,7 +803,32 @@ something unverifiable, that's the thing to push back on.
   the text is flagged `scene_break`, suggested by code (a line's shape, or
   the same picture repeating alone between paragraphs) and open to
   correction; `settle_figures` turns it into an ordinary break before any
-  later phase sees it. Nothing speaks the other answers yet.
+  later phase sees it.
+
+  **Speaking them** (fiction only). Scripts keep the `[figure ...]` marker,
+  and `speak_pictures` swaps in the answer just before reciting, so an answer
+  can change without redacting again, which would undo hand edits. A
+  recording wins, then `script`, then the ebook's `alt` unless it is a mere
+  "[Illustration]". Where the marker stands decides who speaks: inside a
+  sentence it is the author's words, said by whoever has the line; alone, it
+  is a description, read by `describer` (a table in `voices.toml`; a fixed
+  second voice in Kokoro) and left out by `recite --no-descriptions`. The
+  model that labels speakers sees the marker for the first and nothing of the
+  second, so the gloss cache never depends on an answer.
+
+  `<ref>.wav` is played as it is, at the level of the voices around it;
+  `<ref>.<speaker>.wav` is used where that member of the cast is speaking.
+  This is how anything a reciter can't do gets into a book, such as
+  Embassytown's two voices at once: make the clip by any means, leave it
+  there, and recite.
+
+- `draft-figures -o <dir>` — fiction only, billed: shows a model the pictures
+  still without an answer, eight at a time with the text around them, and
+  writes `script` (`redaction/pictures.py`). Same price check as `draft-cast`.
+  Its work is marked `drafted_by`, and `doubt` where it said it wasn't sure;
+  doubts are listed in `review.md` until somebody deletes the line. The
+  listener can't check a description, so this is the one draft that needs
+  someone who can see.
 
 - `texts/` — source monographs (gitignored; copyrighted material).
 

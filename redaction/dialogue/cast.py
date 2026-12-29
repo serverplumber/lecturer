@@ -15,16 +15,17 @@ from typing import Literal
 import tomlkit
 from pydantic import BaseModel
 
-from redaction.base import Script
+from redaction.base import Manner, Script
 
 NARRATOR = "narrator"
 UNKNOWN = "unknown"
+DESCRIBER = "describer"  # whoever says what the pictures show
 CAST_FILE = "cast.toml"
 CAST_DIR = "cast"
 
 _ID = re.compile(r"[a-z][a-z0-9_]*")
 _HEADINGS = {"section", "reading", "narrator", "synopsis"}
-_RESERVED = _HEADINGS | {NARRATOR, UNKNOWN}
+_RESERVED = _HEADINGS | {NARRATOR, UNKNOWN, DESCRIBER}
 
 SURVEY_SYSTEM = """\
 You are preparing a work of fiction to be performed as an audiobook. You are given \
@@ -138,9 +139,10 @@ def _said(value: object) -> str:
 
 
 def story_text(script: Script) -> str:
-    """What the survey reads."""
+    """What the survey reads: the author's words, without the pictures."""
     return "\n\n".join(
-        f"# {section.title}\n\n" + "\n\n".join(u.text for u in section.utterances)
+        f"# {section.title}\n\n"
+        + "\n\n".join(u.text for u in section.utterances if u.manner is not Manner.DESCRIPTION)
         for section in script.sections
     )
 

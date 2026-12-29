@@ -11,7 +11,7 @@ from pathlib import Path
 
 from extraction import Extraction, UnsupportedFormatError, extract
 from kinds import Job, KindError, TextType, load_type, reading_named, variant_named
-from lecturer.figures import FIGURES, FiguresError, settle_figures
+from lecturer.figures import FIGURES, FiguresError, settle_figures, speak_pictures
 from lecturer.io import (
     ScriptError,
     read_redactions,
@@ -103,7 +103,7 @@ def _extract_phase(app, directory: Path, document: Path | None) -> Extraction | 
     if figures.total:
         app.log.info(
             f"{figures.total} picture(s) in {directory / FIGURES}: {figures.breaks} taken as "
-            f"scene breaks, {figures.waiting} still without a script or recording"
+            f"scene breaks, {figures.waiting} with nothing to say in their place"
         )
     return extraction
 
@@ -204,7 +204,7 @@ def _recite_phase(
     notes: bool = False,
 ):
     # Imported here so runs that stop at text never load onnxruntime.
-    from recitation import KokoroReciter, Lexicon, RunnerError, VoicesError, recite
+    from recitation import KokoroReciter, Lexicon, RecordingError, RunnerError, VoicesError, recite
 
     lexicon = Lexicon.load(directory / "lexicon.json")
     if lexicon is not None:
@@ -223,7 +223,7 @@ def _recite_phase(
             skip=skip,
             variant=variant,
         )
-    except (RunnerError, VoicesError) as error:
+    except (RecordingError, RunnerError, VoicesError) as error:
         app.log.error(str(error))
         app.exit_code = 1
         return
@@ -320,8 +320,13 @@ def _performance(app, directory: Path) -> Script | None:
     try:
         reading = reading_named(kind, app.pargs.variant)
         script = _ensure_redactions(app, directory, reading.variant.name)
-        return None if script is None else kind.perform(script, reading, directory)
-    except (KindError, CastError) as error:
+        if script is None:
+            return None
+        performed = kind.perform(script, reading, directory)
+        # Publish has no such option, and only wants the titles.
+        describe = getattr(app.pargs, "descriptions", True)
+        return speak_pictures(performed, directory, describe=describe)
+    except (KindError, CastError, FiguresError) as error:
         app.log.error(str(error))
         app.exit_code = 1
         return None
