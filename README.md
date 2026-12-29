@@ -32,11 +32,11 @@ than left for a TTS engine to mangle.
   pronunciation lexicon applied at phoneme level, with per-section
   signatures so editing one entry re-renders only the sections that use it.
 - **Publishing** to per-section Opus with an M3U playlist, plus a single
-  chaptered `.m4b` where ffmpeg is available. Tags come from the work
-  dir's `metadata.toml`, which `extract` drafts from the document, leaving
-  empty whatever it doesn't state plainly. The book's
-  cover is saved beside it. Change either and run `publish` again: the files
-  are updated without being re-encoded.
+  chaptered `.m4b` where ffmpeg is available. Tags come from the work dir's
+  `metadata.toml`, which `extract` drafts from the document, leaving empty
+  whatever it doesn't state plainly. The book's cover is saved beside it.
+  Change either and run `publish` again: the files are updated without
+  being re-encoded.
 
 Three weaving variants fork the output tree and live side by side: `book`
 (notes dropped), `glossed` (notes respoken as asides via an LLM), and
@@ -97,6 +97,17 @@ The phases are verbs — `extract`, `redact`, `recite`, `publish`, plus
 `estimate-gloss` to price a glossing run before paying for it, and
 `draft-lexicon` and `draft-classical`/`promote-classical` for the canon.
 Verbs resolve their own dependencies; glossing never runs implicitly.
+
+Step-by-step instructions are in `docs/usage/`:
+
+- [Getting started](docs/usage/getting-started.md): installing, a first
+  book, tags, cover and publishing.
+- [Scholarly books](docs/usage/monographs.md): footnotes, what glossing
+  costs, pronunciation and citations.
+- [Novels and stories](docs/usage/fiction.md): the cast, pictures, and
+  recording.
+- [Casting voices](docs/usage/casting.md): setting up Fish, and choosing a
+  voice for each character.
 
 ## State
 
