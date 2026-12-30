@@ -9,6 +9,7 @@ elocution_dir = ./elocution
 # Readers you have listened to, shared by every book (`lecturer audition`).
 # company_dir = ~/.local/share/lecturer/company
 
-# For `recite --engine fish`: audio.cpp's server, and the model it runs.
-# audiocpp_server = ./audio.cpp/result/bin/audiocpp_server
+# For `recite --engine fish`: audio.cpp's server (built by `just audio-cpp`), and
+# the model it runs (downloaded by `just fish`).
+# audiocpp_server = ~/.local/share/lecturer/audio.cpp/bin/audiocpp_server
 # fish_model = ~/.cache/lecturer/drama-3/drama-3-backbone-8bit-experts-Q2_K.gguf

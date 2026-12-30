@@ -349,8 +349,8 @@ this time.
 
 - A collection's stories would share one `voices.toml`, so `draft-voices`
   and `audition` refuse them.
-- The model isn't downloaded, or offered: `recite` says where it expects it.
-  Building `audio.cpp` isn't written up in `docs/contributing.md`.
+- `just audio-cpp` has only been built for one card, an RTX 40. `just fish`
+  downloads the model; `recite` itself only says where it expects it.
 - A take that repeats a phrase passes every check if its length is plausible.
 - There is no way to say "use this take" for one line.
 - Published files don't say that the voices are synthetic.

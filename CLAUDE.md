@@ -894,6 +894,12 @@ Everything routine is in the `justfile`:
   review), and `draft-classical`/`promote-classical` (draft this document's
   own `classical_sigla.toml` sigla, then graduate one into the shared canon
   — see `docs/classical-sigla.md`). Verbs resolve their own dependencies:
+- `just audio-cpp` builds the pinned `audio.cpp` from our flake, with the
+  code for the few speech models listed there, into
+  `~/.local/share/lecturer/audio.cpp`. A flake can't look at the
+  machine, so the recipe asks `nvidia-smi` for the card and picks the package
+  for its generation. `just fish` downloads the Fish model, separately, after
+  showing the licence's limits and asking.
   free phases run on demand, glossing never runs implicitly.
 - `draft-cast -o <dir>` — fiction only: reads the whole story once with the
   model, writes the cast and stops for review. `redact --llm` refuses to

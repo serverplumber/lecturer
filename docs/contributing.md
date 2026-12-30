@@ -25,6 +25,18 @@ same machine. Delete `lecturer.conf` to fall back to the installed default,
 or point `elocution_dir` wherever you like — `LECTURER_ELOCUTION_DIR` in
 the environment works too, for a one-off run.
 
+## Fish
+
+`recite --engine fish` needs a runner and a model, which nothing else does:
+
+```sh
+just audio-cpp   # build the runner, for NVIDIA cards on Linux
+just fish        # download the model, 17 GB
+```
+
+Then set `audiocpp_server` in `lecturer.conf`. See
+[Casting voices](usage/casting.md).
+
 ## LLM features need credentials
 
 Everything free (`extract`, `redact`, `recite`, `publish`) needs nothing

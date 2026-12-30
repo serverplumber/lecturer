@@ -27,35 +27,61 @@ file.
 
 ## Set up Fish
 
-Fish runs in a separate program, audio.cpp. You need three things:
+Fish runs in a separate program, audio.cpp. You need an NVIDIA graphics
+card. Lecturer's settings were found by trial on a card with 8 GB of
+memory, of which Fish uses about 7.3 GB. Much of the model is held in
+ordinary memory instead.
 
-- An NVIDIA graphics card. Lecturer's settings were found by trial on a
-  card with 8 GB of memory, of which Fish uses about 7.3 GB. Much of the
-  model is held in ordinary memory instead.
-- The program `audiocpp_server`, built from
-  [audio.cpp](https://github.com/0xShug0/audio.cpp) with support for CUDA
-  and for the model `fish_drama3`. Its own documentation says how.
-- The model file `drama-3-backbone-8bit-experts-Q2_K.gguf`, from
-  [Drama-3-GGUF](https://huggingface.co/Jmica/Drama-3-GGUF). It is about
-  16 GB. Lecturer doesn't download it for you.
+### Build audio.cpp
 
-Read the
-[model's licence](https://github.com/fishaudio/fish-speech) before you use
-it. Among other things, it restricts imitating identifiable people, living
-or dead, without permission.
+With Nix on Linux, run this in Lecturer's folder:
 
-Then say where both are in `lecturer.conf`
-([getting-started.md](getting-started.md) says where that file is):
-
-```ini
-[lecturer]
-audiocpp_server = ~/audio.cpp/build/bin/audiocpp_server
-fish_model = ~/.cache/lecturer/drama-3/drama-3-backbone-8bit-experts-Q2_K.gguf
+```sh
+just audio-cpp
 ```
 
-Use the path your own build gave you for the first. You can leave it out if
-`audiocpp_server` is a command your shell can find, and leave out the
-second if the model is at the path shown here.
+It finds out which card you have and builds audio.cpp for it. The first
+time, it downloads about 1 GB of NVIDIA's libraries and compiles, which took
+25 minutes on a recent laptop. Then say where the result is, under
+`[lecturer]` in `lecturer.conf` ([getting-started.md](getting-started.md)
+says where that file is):
+
+```ini
+audiocpp_server = ~/.local/share/lecturer/audio.cpp/bin/audiocpp_server
+```
+
+Run it again if you change your graphics card.
+
+Without Nix, build [audio.cpp](https://github.com/0xShug0/audio.cpp)
+yourself, following its own documentation, with support for CUDA and for
+the model `fish_drama3`. Lecturer was tried with version 0.9.9. Give the
+path to your own `audiocpp_server`, or leave the line out if that is a
+command your shell can find.
+
+Lecturer uses audio.cpp only for Fish. `flake.nix` lists a few other speech
+models it is built to run, if you want to try them by themselves.
+
+### Download the model
+
+```sh
+just fish
+```
+
+This is free, but it is a download of 17 GB. It names the main limits of
+the [model's licence](https://huggingface.co/fishaudio/drama-3/blob/main/LICENSE)
+and asks first. One of them is that you may not imitate an identifiable
+person without their permission. If it is interrupted, run it again and it
+carries on.
+
+The model goes where Lecturer looks for it, in
+`~/.cache/lecturer/drama-3/`. If you keep it somewhere else, name the file
+in `lecturer.conf`, under `[lecturer]`:
+
+```ini
+fish_model = /path/to/drama-3-backbone-8bit-experts-Q2_K.gguf
+```
+
+### Use it
 
 Lecturer starts the server when it needs it and stops it at the end. The
 first passage waits for the model to load.

@@ -532,8 +532,9 @@ The `comment` tag on published files says the book is read "in the author's
 own voice". With a cloned voice that would read as a claim that the person
 recorded it, so fiction's tag says the voices are synthetic.
 
-**The model is to be downloaded on first use, after asking.** (Not built:
-`recite` says where it expects the file and stops.) Lecturer never
+**The model is to be downloaded on first use, after asking.** (`just fish`
+does this, from a checkout; `recite` only says where it expects
+the file and stops.) Lecturer never
 ships it: like Kokoro's files, it goes straight from its publisher to the
 user's machine. Unlike Kokoro's, it carries real restrictions and is a
 16-24 GB download, so the first run states the size, the licence's main
