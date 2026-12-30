@@ -349,8 +349,8 @@ lecturer publish -o my_novel --variant cast
 ```
 
 This is free. It binds the chapters you have recited into one `.m4b`
-audiobook with chapters, if ffmpeg is installed, plus an Opus file per
-chapter and a playlist, all in `audio/cast/`. Recite first: if there is no
-audio yet for that reading, `publish` recites the book itself, with Kokoro.
+audiobook, plus an `.m4a` file per chapter and a playlist, all in
+`audio/cast/`. Recite first: if there is no audio yet for that reading,
+`publish` recites the book itself, with Kokoro.
 
 Titles, tags and the cover are in [getting-started.md](getting-started.md).

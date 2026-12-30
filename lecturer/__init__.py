@@ -3,8 +3,8 @@
 The pipeline is four phases, each a verb reading the previous phase's
 files from the working directory: ``extract`` (document -> sections/),
 ``redact`` (working_text -> redactions/<variant>/), ``recite``
-(redactions -> audio/<variant>/), and ``publish`` (audio -> Opus + an
-M3U playlist). Verbs resolve their own dependencies — free phases run
+(redactions -> audio/<variant>/), and ``publish`` (audio -> an ``.m4b``,
+with an ``.m4a`` per section). Verbs resolve their own dependencies — free phases run
 on demand, billed ones never implicitly. ``draft-lexicon`` is a
 checkpoint: it drafts pronunciation entries and stops so they can be
 validated before recite. Run bare with just ``-o`` and the whole chain

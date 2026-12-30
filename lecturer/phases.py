@@ -313,30 +313,30 @@ def _report_fish(app, reciter, audio_dir: Path) -> None:
 
 
 def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
-    from recitation import publish
+    from recitation import PublishError, publish
 
     kind = load_type(directory)
     try:
         metadata, cover = _metadata(directory), load_cover(directory, app.log.info)
-    except MetadataError as error:
+        reading = reading_named(kind, variant)
+        playlist = publish(
+            script,
+            directory,
+            stem=section_stem,
+            log=app.log.info,
+            skip=skip,
+            variant=variant,
+            metadata=metadata,
+            suffix=reading.suffix,
+            cover=cover,
+            comment=" ".join(filter(None, (kind.comment, metadata.comment))),
+            glossed_by=_models(directory, reading, "gloss_usage.jsonl"),
+            opening=ScriptSection(OPENING, []),
+        )
+    except (MetadataError, PublishError) as error:
         app.log.error(str(error))
         app.exit_code = 1
         return
-    reading = reading_named(kind, variant)
-    playlist = publish(
-        script,
-        directory,
-        stem=section_stem,
-        log=app.log.info,
-        skip=skip,
-        variant=variant,
-        metadata=metadata,
-        suffix=reading.suffix,
-        cover=cover,
-        comment=" ".join(filter(None, (kind.comment, metadata.comment))),
-        glossed_by=_models(directory, reading, "gloss_usage.jsonl"),
-        opening=ScriptSection(OPENING, []),
-    )
     if playlist is None:
         app.log.warning("nothing to publish: no recited sections found")
     else:

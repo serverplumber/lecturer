@@ -7,16 +7,17 @@ between utterances, and writes one WAV per section into ``audio/``.
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 from collections.abc import Callable, Collection, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 import soundfile
-import soxr
 
 from extraction import Metadata
 from recitation.fish import FishReciter
@@ -24,7 +25,7 @@ from recitation.kokoro import KokoroReciter
 from recitation.lexicon import Lexicon, draft
 from recitation.recordings import RecordingError, check_recording, play, voice_level
 from recitation.runner import Runner, RunnerError
-from recitation.tags import retag
+from recitation.tags import chapter_titles, retag
 from recitation.voices import VoicesError, load_voices
 from redaction import Manner, Pause, Script, ScriptSection, Utterance
 
@@ -32,6 +33,7 @@ __all__ = [
     "FishReciter",
     "KokoroReciter",
     "Lexicon",
+    "PublishError",
     "Reciter",
     "RecordingError",
     "Runner",
@@ -53,6 +55,10 @@ _SHORT_PAUSE = 0.15
 _SCENE_PAUSE = 2.0
 # Silence before the first word of all, which many players clip as they start.
 _LEAD_IN = 0.5
+
+
+class PublishError(RuntimeError):
+    """The finished files couldn't be made."""
 
 
 class Reciter(Protocol):
@@ -235,27 +241,27 @@ def publish(
     glossed_by: Sequence[str] = (),
     opening: ScriptSection | None = None,
 ) -> Path | None:
-    """Bind the recited sections: WAVs become Opus, plus an M3U playlist.
+    """Bind the recited sections: an ``.m4a`` each, a playlist, and an ``.m4b``.
 
-    Opus is transparent at speech bitrates and roughly a tenth of the WAV
-    size; the playlist carries section titles and durations, in reading
-    order. Conversion streams block-wise (a ninety-minute WAV must never
-    sit in memory) and is skipped when the Opus is already newer than its
-    WAV. ``metadata`` (the book's title, author, year and publisher) is
-    embedded as tags in both the Opus files and the ``.m4b``, and so is
-    ``cover``, a JPEG or PNG. Files with other tags than these get new ones
-    without being encoded again. ``suffix`` follows the title on the ``.m4b``, so that two
-    readings of a book can be told apart in a library. ``comment`` goes
-    into the comment tag of both, and ``glossed_by`` names the models
-    credited beside the voice's own. ``opening`` is published before the
-    book, if it was recited; only its title matters here.
-    Returns the playlist path, or ``None`` if nothing was published.
+    The ``.m4a`` files are for players that can't open an ``.m4b`` or find the
+    chapters in it. They are also what it is made of: encoding a novel takes
+    many minutes, joining it one, so a WAV is only ever encoded when it is new.
+
+    ``metadata`` (the book's title, author, year and publisher) is embedded as
+    tags in all of them, and so is ``cover``, a JPEG or PNG. Files with other
+    tags than these get new ones without being encoded again. ``suffix``
+    follows the title on the ``.m4b``, so that two readings of a book can be
+    told apart in a library. ``comment`` goes into the comment tag, and
+    ``glossed_by`` names the models credited beside the voice's own.
+    ``opening`` is published before the book, if it was recited; only its title
+    matters here.
+    Returns the playlist path, or ``None`` if nothing was published. Raises
+    ``PublishError`` without ffmpeg, or if it fails.
     """
     audio_dir = directory / "audio" / variant
     metadata = metadata or Metadata()
     book_title = metadata.title or directory.resolve().name
-    entries: list[tuple[Path, float, str]] = []
-    tracks: list[int] = []
+    entries: list[tuple[Path, str]] = []
     reciters: set[str] = set()
     for index, section in _numbered(script, opening):
         if skip(section.title):
@@ -263,41 +269,50 @@ def publish(
         wav = audio_dir / f"{stem(index, section.title)}.wav"
         if not wav.exists():
             continue
-        entries.append((wav, soundfile.info(wav).duration, section.title))
-        tracks.append(index)
+        entries.append((wav, section.title))
         if reciter := _reciter_of(wav.with_suffix(".sig")):
             reciters.add(reciter)
     if not entries:
         return None
+    if shutil.which("ffmpeg") is None:
+        raise PublishError("publishing needs ffmpeg: install it, then run publish again")
+    new = [wav for wav, _ in entries if not _newer(wav.with_suffix(".m4a"), wav)]
+    if new:
+        log(f"encoding {len(new)} of {len(entries)} chapter(s)")
+        _encode_all(new)
     tags = _tags(metadata, book_title, comment, _credit(glossed_by, reciters))
-    retagged = 0
-    for (wav, _, title), track in zip(entries, tracks, strict=True):
-        opus = wav.with_suffix(".opus")
-        own = {**tags, "title": title, "tracknumber": str(track)}
-        if opus.exists() and opus.stat().st_mtime >= wav.stat().st_mtime:
-            retagged += retag(opus, own, cover)
-            continue
-        _convert(wav, opus)
-        retag(opus, own, cover)
-        log(
-            f"bound '{title}': "
-            f"{wav.stat().st_size >> 20} MB wav -> {opus.stat().st_size >> 20} MB opus"
-        )
-    if retagged:
-        log(f"new tags on {retagged} opus file(s)")
+    for track, (wav, title) in enumerate(entries, start=1):
+        retag(wav.with_suffix(".m4a"), {**tags, "title": title, "tracknumber": str(track)}, cover)
+    # The WAV's length, not the .m4a's: that counts the encoder's silent lead-in,
+    # which joining drops, and by chapter 47 the marks were a second late.
+    chapters = [
+        (wav.with_suffix(".m4a"), soundfile.info(wav).duration, title) for wav, title in entries
+    ]
     playlist = audio_dir / f"{directory.resolve().name}_{variant}.m3u"
     lines = ["#EXTM3U"]
     lines += [f"# reciter: {reciter}" for reciter in sorted(reciters)]
-    for wav, duration, title in entries:
+    for chapter, duration, title in chapters:
         # Many players parse EXTINF in the IPTV dialect, where the display
         # title starts after the LAST comma — a comma inside the title eats
         # everything before it. The low-nine lookalike is parser-safe.
         safe = title.replace(",", "‚")  # noqa: RUF001
-        lines += [f"#EXTINF:{round(duration)},{safe}", wav.with_suffix(".opus").name]
+        lines += [f"#EXTINF:{round(duration)},{safe}", chapter.name]
     playlist.write_text("\n".join(lines) + "\n")
     book = audio_dir / f"{directory.resolve().name}_{variant}.m4b"
-    _bind_m4b(entries, book, {**tags, "title": book_title + suffix}, cover, log)
+    # By its chapters too: it may have been made of only some sections.
+    if all(_newer(book, wav) for wav, _ in entries) and chapter_titles(book) == [
+        title for _, title in entries
+    ]:
+        log(f"{book.name} already has these chapters")
+    else:
+        _join(chapters, book)
+        log(f"audiobook ready: {book.name}, {len(chapters)} chapter(s)")
+    retag(book, {**tags, "title": book_title + suffix}, cover)
     return playlist
+
+
+def _newer(made: Path, source: Path) -> bool:
+    return made.exists() and made.stat().st_mtime >= source.stat().st_mtime
 
 
 # Names for what the audio signatures call the voices' models.
@@ -319,7 +334,7 @@ def _credit(glossed_by: Sequence[str], reciters: Collection[str]) -> str:
 
 
 def _tags(metadata: Metadata, book_title: str, comment: str, credit: str) -> dict[str, str]:
-    """The tags every published file of a book shares, under the names Opus uses."""
+    """The tags every published file of a book shares."""
     tags = {
         "album": book_title,
         "artist": metadata.author,
@@ -334,32 +349,33 @@ def _tags(metadata: Metadata, book_title: str, comment: str, credit: str) -> dic
     return {name: value for name, value in tags.items() if value}
 
 
-def _bind_m4b(
-    entries: list[tuple[Path, float, str]],
-    book: Path,
-    tags: dict[str, str],
-    cover: bytes | None,
-    log: Callable[[str], None],
-) -> None:
-    """One .m4b per variant — the universal audiobook: AAC with chapter atoms.
+def _encode_all(wavs: Sequence[Path]) -> None:
+    """Every WAV to an ``.m4a`` beside it, several at once: ffmpeg's AAC encoder
+    only uses one core. Half of them, to leave the computer usable."""
+    with ThreadPoolExecutor(max(1, (os.process_cpu_count() or 2) // 2)) as pool:
+        try:
+            for done in as_completed([pool.submit(_encode, wav) for wav in wavs]):
+                done.result()
+        except BaseException:  # an interruption included
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
-    Needs ffmpeg; quietly skipped without it (the Opus + playlist remain).
-    Rebuilt only when a WAV is newer than the existing file, and otherwise
-    only retagged when its tags or cover are out of date.
-    """
-    if shutil.which("ffmpeg") is None:
-        log("no ffmpeg on PATH; skipping the .m4b audiobook")
-        return
-    if book.exists() and all(book.stat().st_mtime >= wav.stat().st_mtime for wav, _, _ in entries):
-        if retag(book, tags, cover):
-            log(f"new tags on {book.name}")
-        return
+
+def _encode(wav: Path) -> None:
+    made = wav.with_suffix(".m4a")
+    partial = made.with_suffix(".m4a.part")
+    _ffmpeg("-i", str(wav), "-c:a", "aac", "-b:a", "64k", "-ac", "1", "-f", "ipod", str(partial))
+    partial.rename(made)
+
+
+def _join(chapters: Sequence[tuple[Path, float, str]], book: Path) -> None:
+    """One ``.m4b`` of the encoded chapters, as they are, with chapter marks."""
     concat = book.with_name(".concat.txt")
     # stems come from slugify, so no quote-escaping gymnastics needed
-    concat.write_text("".join(f"file '{wav.resolve().as_posix()}'\n" for wav, _, _ in entries))
+    concat.write_text("".join(f"file '{m4a.resolve().as_posix()}'\n" for m4a, _, _ in chapters))
     lines = [";FFMETADATA1"]
     position = 0.0
-    for _, duration, title in entries:
+    for _, duration, title in chapters:
         lines += [
             "[CHAPTER]",
             "TIMEBASE=1/1000",
@@ -372,44 +388,22 @@ def _bind_m4b(
     meta.write_text("\n".join(lines) + "\n", encoding="utf-8")
     partial = book.with_suffix(".m4b.part")
     try:
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-loglevel",
-                "error",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                str(concat),
-                "-i",
-                str(meta),
-                "-map_metadata",
-                "1",
-                "-map",
-                "0:a",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "64k",
-                "-ac",
-                "1",
-                "-movflags",
-                "+faststart",
-                "-f",
-                "mp4",
-                str(partial),
-            ],
-            check=True,
+        _ffmpeg(
+            *("-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(meta)),
+            *("-map_metadata", "1", "-map", "0:a", "-c", "copy"),
+            *("-movflags", "+faststart", "-f", "mp4", str(partial)),
         )
     finally:
         concat.unlink(missing_ok=True)
         meta.unlink(missing_ok=True)
     partial.rename(book)
-    retag(book, tags, cover)
-    log(f"audiobook bound: {book.name} ({book.stat().st_size >> 20} MB, {len(entries)} chapters)")
+
+
+def _ffmpeg(*arguments: str) -> None:
+    command = ["ffmpeg", "-nostdin", "-y", "-loglevel", "error", *arguments]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise PublishError(f"ffmpeg failed: {done.stderr.strip() or done.returncode}")
 
 
 def _reciter_of(sig_path: Path) -> str | None:
@@ -428,35 +422,3 @@ _FFMETADATA_ESCAPE = re.compile(r"([\\=;#\n])")
 
 def _escape_ffmetadata(value: str) -> str:
     return _FFMETADATA_ESCAPE.sub(r"\\\1", value)
-
-
-_OPUS_RATES = (8000, 12000, 16000, 24000, 48000)  # Fish's 44100 isn't one
-
-
-def _convert(wav: Path, opus: Path) -> None:
-    """WAV -> Opus, at a rate Opus can hold."""
-    partial = opus.with_suffix(".opus.part")
-    given = soundfile.info(wav).samplerate
-    rate = given if given in _OPUS_RATES else max(_OPUS_RATES)
-    with (
-        soundfile.SoundFile(wav) as source,
-        soundfile.SoundFile(
-            partial,
-            "w",
-            samplerate=rate,
-            channels=source.channels,
-            format="OGG",
-            subtype="OPUS",
-        ) as sink,
-    ):
-        resampler = soxr.ResampleStream(given, rate, source.channels) if rate != given else None
-        while True:
-            block = source.read(1 << 20, dtype="float32")
-            last = not len(block)
-            if resampler is not None:
-                # The last, empty block lets out what the resampler was holding.
-                block = resampler.resample_chunk(block, last=last)
-            sink.write(block)
-            if last:
-                break
-    partial.rename(opus)

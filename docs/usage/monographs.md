@@ -326,8 +326,7 @@ This is free:
 lecturer publish -o my_book --variant glossed
 ```
 
-The files go into `audio/glossed/`, including `my_book_glossed.m4b` if
-ffmpeg is installed. The title of that one ends in "(glossed)", so that you
+The files go into `audio/glossed/`, including `my_book_glossed.m4b`. The title of that one ends in "(glossed)", so that you
 can tell it from the plain reading. Leave out `--variant` for `book`.
 
 `publish` uses the sections that have been recited. If you have only made a

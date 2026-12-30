@@ -3,7 +3,7 @@
 Text-to-voice pipeline turning monographs into audiobooks that sound like
 the author lecturing from his own book. Runs end to end today: extraction
 (EPUB, PDF) → redaction (ordered layers producing manner-tagged utterances)
-→ recitation (Kokoro-82M via kokoro-onnx) → publish (per-section Opus, M3U,
+→ recitation (Kokoro-82M via kokoro-onnx) → publish (per-section `.m4a`, M3U,
 chaptered `.m4b`).
 
 The apparatus is the whole problem. Footnotes are woven into the spoken
@@ -683,11 +683,16 @@ something unverifiable, that's the thing to push back on.
   (front matter, bibliography, index, ...) are skipped by default —
   `--sections REGEX` chooses explicitly — and existing WAVs are kept, so
   re-runs only synthesise what's missing. `publish` binds the recited
-  sections into per-section Opus (~10x smaller, streamed through the
-  soundfile wheel's libsndfile) plus an `.m3u` playlist with section titles
-  and durations, and — when ffmpeg is on PATH — a single chaptered `.m4b`
-  audiobook per variant (the universal format; AirDrop it to a phone and
-  Books treats it right). Both the Opus files and the `.m4b` carry real
+  sections into an `.m4a` each, an `.m3u` playlist of those, and a single
+  chaptered `.m4b` audiobook per variant (AirDrop it to a phone and Books
+  treats it right). It needs ffmpeg. The `.m4a` files serve players that can't
+  open an `.m4b` or find its chapters, some of those made for blind listeners
+  among them, and the `.m4b` is those same files joined without encoding: 14
+  hours take 15 minutes to encode on one core and half a minute to join, so
+  adding a chapter must never mean the former. Chapter marks count by the
+  WAVs' lengths; an `.m4a`'s includes 1024 samples of encoder lead-in that
+  joining drops. The `.m4b` is joined again when a WAV is newer or its chapters
+  aren't the ones wanted. All carry real
   tags — title, artist, album, date, genre — read from `metadata.toml` in
   the work dir (`lecturer/metadata.py`), which `extract` drafts from the
   document and nothing rewrites, since it is then the user's to correct;
@@ -711,9 +716,7 @@ something unverifiable, that's the thing to push back on.
   dir, the user may add a better one as `cover.` anything (ffmpeg converts what
   isn't a JPEG or PNG), and a PDF has none unless they do. `recitation/tags.py` writes both with mutagen, into a copy that
   then replaces the file. `publish` compares what each file holds with what
-  it should, so a changed tag or cover never means encoding again. In
-  `ffprobe`, Opus tags show at the stream level (`-show_entries
-  stream_tags`), not the format level. Chapter titles are escaped (`\`, `=`,
+  it should, so a changed tag or cover never means encoding again. Chapter titles are escaped (`\`, `=`,
   `;`, `#`, newline) on their way into ffmpeg's `FFMETADATA1` file. `--voice`
   takes a name or a weighted blend of style vectors (default
   `af_kore+af_aoede`; af_heart/af_bella glottal-pause before vowel-initial
@@ -728,15 +731,15 @@ something unverifiable, that's the thing to push back on.
   overwriting hand-edits), and audio signatures include per-section lexicon
   digests so editing an entry re-renders only the sections that use it.
 
-- **Fish** (`recite --engine fish`), a second reciter beside Kokoro, for
-  fiction. `runner.py` starts `audio.cpp`, a separate program named by
-  `audiocpp_server` in `lecturer.conf`, and stops it at exit. `voices.toml`
 - `lecturer/opening.py` writes the opening credits, which every reading begins
   with: a section numbered 0, recited and published like the others, so that the
   book's own keep their numbers. It is put together from `metadata.toml` (whose
   `comment` is read out), the usage records and `Reading.model_role`. No model
   writes it, since nothing could check a prize or a date one came up with.
 
+- **Fish** (`recite --engine fish`), a second reciter beside Kokoro, for
+  fiction. `runner.py` starts `audio.cpp`, a separate program named by
+  `audiocpp_server` in `lecturer.conf`, and stops it at exit. `voices.toml`
   in the work dir gives each speaker a recording to imitate
   (`voices.py`); anyone without one is read by the narrator. `fish.py`
   sends one speaker per request, because the model drops lines when given
@@ -860,7 +863,7 @@ something unverifiable, that's the thing to push back on.
   directory of extracted text + footnotes files, a `redactions/<variant>/`
   tree of manner-tagged utterances (plus `.unwoven.txt` leftovers), forked
   per weaving like `audio/`, an `audio/<variant>/` tree of per-section
-  WAVs, Opus files, and an `.m3u` playlist per variant — the final audio.
+  WAVs, `.m4a` files, an `.m4b`, and an `.m3u` playlist per variant — the final audio.
   **Weaving variants fork the tree** and live side by side: `book` (notes
   dropped), `glossed` (`--llm`), `verbatim` (`--verbatim-notes`). Within a
   variant, reciter changes (voice, speed) overwrite: each WAV's JSON `.sig`
@@ -891,6 +894,12 @@ Everything routine is in the `justfile`:
   overwrites an existing `lecturer.conf`). See `docs/contributing.md`.
 - `just lint` / `just fmt` / `just typecheck` / `just check` — ruff and
   ty, same as the commit hooks run.
+- `just audio-cpp` builds the pinned `audio.cpp` from our flake, with the
+  code for the few speech models listed there, into
+  `~/.local/share/lecturer/audio.cpp`. A flake can't look at the
+  machine, so the recipe asks `nvidia-smi` for the card and picks the package
+  for its generation. `just fish` downloads the Fish model, separately, after
+  showing the licence's limits and asking.
 - `just run -o <dir>` — the whole chain to publish, default settings. The
   phases are verbs — `extract` (takes the document; a different one prompts
   before rebuilding from the top), `redact` (weaving + LLM flags),
@@ -900,12 +909,6 @@ Everything routine is in the `justfile`:
   review), and `draft-classical`/`promote-classical` (draft this document's
   own `classical_sigla.toml` sigla, then graduate one into the shared canon
   — see `docs/classical-sigla.md`). Verbs resolve their own dependencies:
-- `just audio-cpp` builds the pinned `audio.cpp` from our flake, with the
-  code for the few speech models listed there, into
-  `~/.local/share/lecturer/audio.cpp`. A flake can't look at the
-  machine, so the recipe asks `nvidia-smi` for the card and picks the package
-  for its generation. `just fish` downloads the Fish model, separately, after
-  showing the licence's limits and asking.
   free phases run on demand, glossing never runs implicitly.
 - `draft-cast -o <dir>` — fiction only: reads the whole story once with the
   model, writes the cast and stops for review. `redact --llm` refuses to

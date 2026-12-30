@@ -31,9 +31,9 @@ than left for a TTS engine to mangle.
   sentence boundaries under the model's phoneme batch limit. Per-document
   pronunciation lexicon applied at phoneme level, with per-section
   signatures so editing one entry re-renders only the sections that use it.
-- **Publishing** to per-section Opus with an M3U playlist, plus a single
-  chaptered `.m4b` where ffmpeg is available. Tags come from the work dir's
-  `metadata.toml`, which `extract` drafts from the document, leaving empty
+- **Publishing** to a chaptered `.m4b`, plus an `.m4a` per section and an M3U
+  playlist for players that can't use one. Needs ffmpeg. Tags come from the
+  work dir's `metadata.toml`, which `extract` drafts from the document, leaving empty
   whatever it doesn't state plainly. The book's cover is saved beside it.
   Change either and run `publish` again: the files are updated without
   being re-encoded.

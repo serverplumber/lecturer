@@ -18,8 +18,7 @@ book:
 - [uv](https://docs.astral.sh/uv/), which installs Python and everything
   else Lecturer is made of.
 - [just](https://just.systems/), which runs the setup.
-- ffmpeg, which makes the single audiobook file. Without it you still get
-  one audio file per chapter.
+- ffmpeg, which makes the finished audio files.
 - An internet connection for the setup and for the first recording, which
   downloads the voice.
 
@@ -204,6 +203,7 @@ lecturer publish -o my_book
 
 The recordings get the new tags without being made again, so this is quick
 and free.
+
 ## The opening credits
 
 Before the book starts, the narrator says what it is, from the same file:
@@ -214,7 +214,6 @@ Before the book starts, the narrator says what it is, from the same file:
 Your `comment` comes between the two. If a model worked on the script, that is
 said too. After changing `metadata.toml`, run `recite` and then `publish`,
 with the options you used before. Only the opening is recorded again.
-
 
 ## Add or change the cover
 
@@ -233,12 +232,13 @@ Publishing puts these in `my_book/audio/book/`:
 
 - `my_book_book.m4b`: the whole audiobook in one file, with chapters, tags
   and cover. This is the one to copy to a phone or an audiobook player.
-- One `.opus` file per section, also with tags and cover.
-- `my_book_book.m3u`: a playlist of the `.opus` files. Keep it in the same
+- One `.m4a` file per section, also with tags and cover. Some players can't
+  open an `.m4b`, or can't find the chapters in it. Give those these files.
+- `my_book_book.m3u`: a playlist of the `.m4a` files. Keep it in the same
   folder as them.
 
 The `.wav` files there are the original recordings, about ten times the
-size of the `.opus` ones. Keep them while you may still change the book.
+size of the `.m4a` ones. Keep them while you may still change the book.
 Without them, publishing has nothing to work from.
 
 ## Running a step again
@@ -348,8 +348,8 @@ selected and copied.
 couldn't match this PDF's notes to its text, so it left them out. This is
 common with scanned books. The rest of the text is still used.
 
-**`no ffmpeg on PATH; skipping the .m4b audiobook`.** Install ffmpeg, then
-run `publish` again. Nothing is recorded again.
+**`publishing needs ffmpeg`.** Install ffmpeg, then run `publish` again.
+Nothing is recorded again.
 
 **`nothing to publish: no recited sections found`.** Nothing has been
 recorded for the sections you asked for. If you used `--sections`, check

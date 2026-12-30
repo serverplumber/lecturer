@@ -11,10 +11,11 @@ class Publish(Controller):
         label = "publish"
         stacked_on = "base"
         stacked_type = "nested"
-        help = "4. bind audio/<variant>/ into Opus plus an M3U playlist"
+        help = "4. bind audio/<variant>/ into an audiobook"
         description = (
-            "Convert recited WAVs to Opus (~10x smaller) and write a playlist "
-            "with section titles and durations, in reading order."
+            "Make an .m4b audiobook with chapters out of the recited sections, "
+            "with an .m4a file for each and a playlist of those. Only what has "
+            "changed is encoded again. Needs ffmpeg."
         )
         arguments = [_OUTPUT_ARGUMENT, _VARIANT_ARGUMENT, _SECTIONS_ARGUMENT]
 

@@ -1,15 +1,11 @@
 """Writes a book's tags and cover into finished audio files."""
 
-import base64
 import shutil
 from pathlib import Path
 
-from mutagen.flac import Picture
 from mutagen.mp4 import MP4, MP4Cover
-from mutagen.oggopus import OggOpus
 
-_FRONT_COVER = 3
-_M4B_NAMES = {
+_NAMES = {
     "title": "\xa9nam",
     "artist": "\xa9ART",
     "album": "\xa9alb",
@@ -38,14 +34,13 @@ def retag(path: Path, tags: dict[str, str], cover: bytes | None) -> bool:
     made to a copy that then takes the file's place, since an interruption
     would otherwise leave a broken file that looks finished.
     """
-    is_book = path.suffix == ".m4b"
-    wanted = _for_m4b(tags, cover) if is_book else _for_opus(tags, cover)
-    audio = MP4(path) if is_book else OggOpus(path)
+    wanted = _entries(tags, cover)
+    audio = MP4(path)
     if {name: list(audio[name]) for name in audio.keys()} == wanted:  # noqa: SIM118
         return False
     partial = path.with_suffix(f"{path.suffix}.part")
     shutil.copyfile(path, partial)
-    audio = MP4(partial) if is_book else OggOpus(partial)
+    audio = MP4(partial)
     for name in list(audio.keys()):
         del audio[name]
     for name, value in wanted.items():
@@ -55,19 +50,19 @@ def retag(path: Path, tags: dict[str, str], cover: bytes | None) -> bool:
     return True
 
 
-def _for_m4b(tags: dict[str, str], cover: bytes | None) -> dict[str, list]:
-    wanted: dict[str, list] = {_M4B_NAMES[name]: [value] for name, value in tags.items()}
+def chapter_titles(path: Path) -> list[str]:
+    """The chapters marked inside an ``.m4b``."""
+    return [chapter.title for chapter in MP4(path).chapters or []]
+
+
+def _entries(tags: dict[str, str], cover: bytes | None) -> dict[str, list]:
+    wanted: dict[str, list] = {
+        _NAMES[name]: [value] for name, value in tags.items() if name != "tracknumber"
+    }
+    if track := tags.get("tracknumber"):
+        wanted["trkn"] = [(int(track), 0)]
     if cover:
         png = picture_type(cover) == "image/png"
         kind = MP4Cover.FORMAT_PNG if png else MP4Cover.FORMAT_JPEG
         wanted["covr"] = [MP4Cover(cover, kind)]
-    return wanted
-
-
-def _for_opus(tags: dict[str, str], cover: bytes | None) -> dict[str, list]:
-    wanted: dict[str, list] = {name: [value] for name, value in tags.items()}
-    if cover:
-        picture = Picture()
-        picture.type, picture.mime, picture.data = _FRONT_COVER, picture_type(cover) or "", cover
-        wanted["metadata_block_picture"] = [base64.b64encode(picture.write()).decode()]
     return wanted
