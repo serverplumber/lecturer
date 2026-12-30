@@ -26,7 +26,7 @@ from recitation.recordings import RecordingError, check_recording, play, voice_l
 from recitation.runner import Runner, RunnerError
 from recitation.tags import retag
 from recitation.voices import VoicesError, load_voices
-from redaction import Manner, Pause, Script, Utterance
+from redaction import Manner, Pause, Script, ScriptSection, Utterance
 
 __all__ = [
     "FishReciter",
@@ -51,6 +51,8 @@ _PARAGRAPH_PAUSE = 0.6
 _DIGRESSION_PAUSE = 0.35
 _SHORT_PAUSE = 0.15
 _SCENE_PAUSE = 2.0
+# Silence before the first word of all, which many players clip as they start.
+_LEAD_IN = 0.5
 
 
 class Reciter(Protocol):
@@ -73,6 +75,7 @@ def recite(
     log: Callable[[str], None] = lambda message: None,
     skip: Callable[[str], bool] = lambda title: False,
     variant: str = "book",
+    opening: ScriptSection | None = None,
 ) -> Path:
     """Write each section to ``audio/<variant>/NN_title.wav``.
 
@@ -89,14 +92,17 @@ def recite(
 
     An utterance with a recording of its own has that played, at the level of
     the voices around it, and never reaches the reciter.
+
+    ``opening`` is read before the book, as a section of its own.
     """
-    spoken = [section for section in script.sections if not skip(section.title)]
+    sections = _numbered(script, opening)
+    spoken = [section for _, section in sections if not skip(section.title)]
     # All of them now, rather than hours in, at the first one that won't open.
     for clip in {u.clip for section in spoken for u in section.utterances if u.clip}:
         check_recording(clip)
     audio_dir = directory / "audio" / variant
     audio_dir.mkdir(parents=True, exist_ok=True)
-    for index, section in enumerate(script.sections, start=1):
+    for index, section in sections:
         if skip(section.title):
             log(f"skipping '{section.title}' (--sections overrides)")
             continue
@@ -133,6 +139,8 @@ def recite(
             for at in played:
                 level = voice_level([pieces[at]]) or usual
                 pieces[at] = np.clip(pieces[at] * (usual / level), -0.98, 0.98)
+        if section is opening:
+            pieces.insert(0, np.zeros(int(_LEAD_IN * reciter.sample_rate), dtype=np.float32))
         samples = np.concatenate(pieces)
         soundfile.write(path, samples, reciter.sample_rate, subtype="PCM_16")
         stamp = {"reciter": reciter.fingerprint, "sha256": signature}
@@ -141,6 +149,12 @@ def recite(
         sig_path.write_text(json.dumps(stamp, indent=1, ensure_ascii=False))
         log(f"recited '{section.title}': {len(samples) / reciter.sample_rate / 60:.1f} minutes")
     return audio_dir
+
+
+def _numbered(script: Script, opening: ScriptSection | None) -> list[tuple[int, ScriptSection]]:
+    """The sections with the numbers their files go by. The opening is 0, so
+    that the book's own keep the numbers they have in ``redactions/``."""
+    return [*([(0, opening)] if opening else []), *enumerate(script.sections, start=1)]
 
 
 def _stamped(sig_path: Path) -> str | None:
@@ -219,6 +233,7 @@ def publish(
     cover: bytes | None = None,
     comment: str = "",
     glossed_by: Sequence[str] = (),
+    opening: ScriptSection | None = None,
 ) -> Path | None:
     """Bind the recited sections: WAVs become Opus, plus an M3U playlist.
 
@@ -232,7 +247,8 @@ def publish(
     without being encoded again. ``suffix`` follows the title on the ``.m4b``, so that two
     readings of a book can be told apart in a library. ``comment`` goes
     into the comment tag of both, and ``glossed_by`` names the models
-    credited beside the voice's own.
+    credited beside the voice's own. ``opening`` is published before the
+    book, if it was recited; only its title matters here.
     Returns the playlist path, or ``None`` if nothing was published.
     """
     audio_dir = directory / "audio" / variant
@@ -241,7 +257,7 @@ def publish(
     entries: list[tuple[Path, float, str]] = []
     tracks: list[int] = []
     reciters: set[str] = set()
-    for index, section in enumerate(script.sections, start=1):
+    for index, section in _numbered(script, opening):
         if skip(section.title):
             continue
         wav = audio_dir / f"{stem(index, section.title)}.wav"

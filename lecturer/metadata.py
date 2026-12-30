@@ -20,12 +20,13 @@ from recitation.tags import picture_type
 
 _FIELDS = ("title", "author", "year", "publisher", "comment")
 _HEADER = """\
-What the published audio files say about this book. Change anything here and
-run publish again; the audio itself is not redone.
+What the published audio files say about this book, and what the narrator says
+before it starts. Change anything here and run publish again for the first;
+for the second, run recite and then publish. Only the opening is recorded again.
 """
 _NOTES = {
     "year": "Often the year the ebook was made rather than the book's own.",
-    "comment": "Your own words, added after the line saying the file was made with Lecturer.",
+    "comment": "Your own words, such as a prize the book won. Also read aloud in the opening.",
 }
 
 

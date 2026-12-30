@@ -195,8 +195,8 @@ comment = ""
 ```
 
 Keep the quotation marks. Leave an entry as `""` if you don't know it.
-`comment` is for your own words, which are added after a line saying the
-file was made with Lecturer. Then publish again:
+`comment` is for your own words, such as a prize the book won. Write it as a
+full sentence, because it is also read aloud. Then publish again:
 
 ```sh
 lecturer publish -o my_book
@@ -204,6 +204,17 @@ lecturer publish -o my_book
 
 The recordings get the new tags without being made again, so this is quick
 and free.
+## The opening credits
+
+Before the book starts, the narrator says what it is, from the same file:
+
+> My Book, by Ada Example, was published by Example Press in 1987. This is a
+> reading by Lecturer, using Kokoro to recite.
+
+Your `comment` comes between the two. If a model worked on the script, that is
+said too. After changing `metadata.toml`, run `recite` and then `publish`,
+with the options you used before. Only the opening is recorded again.
+
 
 ## Add or change the cover
 

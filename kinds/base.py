@@ -38,12 +38,15 @@ class Reading:
 
     Usually a variant read as it stands. Two readings may share a variant,
     and differ in who speaks. ``suffix`` follows the book's title on the
-    ``.m4b``, to tell a listener which reading it is.
+    ``.m4b``, to tell a listener which reading it is. ``model_role`` is what a
+    model did for a billed variant, as the opening credits put it: "using Claude
+    Opus to assign the cast".
     """
 
     name: str
     variant: Variant
     suffix: str = ""
+    model_role: str = ""
 
 
 @dataclass(frozen=True)

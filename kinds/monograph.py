@@ -57,7 +57,12 @@ class Monograph:
     name = "monograph"
     variants: tuple[Variant, ...] = (BOOK, GLOSSED, VERBATIM)
     readings: tuple[Reading, ...] = tuple(
-        Reading(variant.name, variant, "" if variant == BOOK else f" ({variant.name})")
+        Reading(
+            variant.name,
+            variant,
+            "" if variant == BOOK else f" ({variant.name})",
+            "retell the footnotes" if variant.billed else "",
+        )
         for variant in (BOOK, GLOSSED, VERBATIM)
     )
     default = BOOK

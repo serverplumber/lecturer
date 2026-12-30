@@ -39,8 +39,8 @@ from redaction.usage import UsageRecord
 
 BOOK = Variant("book")
 GLOSSED = Variant("glossed", billed=True)
-SOLO = Reading("solo", GLOSSED, ", narrated")
-CAST = Reading("cast", GLOSSED, ", read by a cast")
+SOLO = Reading("solo", GLOSSED, ", narrated", "work out who is speaking")
+CAST = Reading("cast", GLOSSED, ", read by a cast", "assign the cast")
 
 # Pages that belong to the volume and not to the story. Matched against the
 # whole title: a chapter can be called "The Index" or "Copyright Infringement".

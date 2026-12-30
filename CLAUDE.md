@@ -731,6 +731,12 @@ something unverifiable, that's the thing to push back on.
 - **Fish** (`recite --engine fish`), a second reciter beside Kokoro, for
   fiction. `runner.py` starts `audio.cpp`, a separate program named by
   `audiocpp_server` in `lecturer.conf`, and stops it at exit. `voices.toml`
+- `lecturer/opening.py` writes the opening credits, which every reading begins
+  with: a section numbered 0, recited and published like the others, so that the
+  book's own keep their numbers. It is put together from `metadata.toml` (whose
+  `comment` is read out), the usage records and `Reading.model_role`. No model
+  writes it, since nothing could check a prize or a date one came up with.
+
   in the work dir gives each speaker a recording to imitate
   (`voices.py`); anyone without one is read by the narrator. `fish.py`
   sends one speaker per request, because the model drops lines when given

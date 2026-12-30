@@ -9,8 +9,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from extraction import Extraction, UnsupportedFormatError, extract
-from kinds import Job, KindError, TextType, load_type, reading_named, variant_named
+from extraction import Extraction, Metadata, UnsupportedFormatError, extract
+from kinds import Job, KindError, Reading, TextType, load_type, reading_named, variant_named
 from lecturer.figures import FIGURES, FiguresError, settle_figures, speak_pictures
 from lecturer.io import (
     ScriptError,
@@ -26,8 +26,16 @@ from lecturer.metadata import (
     load_cover,
     load_metadata,
 )
+from lecturer.opening import OPENING, opening
 from lecturer.workdir import METADATA_FILE, WORKING_TEXT, prepare_workdir, section_stem
-from redaction import PROVIDERS, ProviderError, Script, find_notation, price_tokens
+from redaction import (
+    PROVIDERS,
+    ProviderError,
+    Script,
+    ScriptSection,
+    find_notation,
+    price_tokens,
+)
 from redaction.dialogue import CastError
 from redaction.ledger import Ledger
 from redaction.providers import AnthropicProvider, model_name
@@ -209,7 +217,14 @@ def _recite_phase(
     lexicon = Lexicon.load(directory / "lexicon.json")
     if lexicon is not None:
         app.log.info(f"lexicon: {len(lexicon.entries)} pronunciation entries")
+    reading = reading_named(load_type(directory), variant)
     try:
+        credits = opening(
+            _metadata(directory),
+            engine,
+            _models(directory, reading, "cast_usage.jsonl", "gloss_usage.jsonl"),
+            reading.model_role,
+        )
         if engine == "fish":
             reciter = _fish(app, directory, lexicon, notes=notes)
         else:
@@ -222,8 +237,9 @@ def _recite_phase(
             log=app.log.info,
             skip=skip,
             variant=variant,
+            opening=credits,
         )
-    except (RecordingError, RunnerError, VoicesError) as error:
+    except (MetadataError, RecordingError, RunnerError, VoicesError) as error:
         app.log.error(str(error))
         app.exit_code = 1
         return
@@ -231,6 +247,21 @@ def _recite_phase(
         _report_fish(app, reciter, audio_dir)
     silenced = ", ".join(f"{lang} ({count})" for lang, count in reciter.skipped.most_common())
     app.log.info(f"audio in {audio_dir}" + (f"; left unspoken: {silenced}" if silenced else ""))
+
+
+def _metadata(directory: Path) -> Metadata:
+    """What ``metadata.toml`` says, drafted first for a book that has none."""
+    if draft_metadata(directory):
+        draft_cover(directory)
+    return load_metadata(directory)
+
+
+def _models(directory: Path, reading: Reading, *records: str) -> list[str]:
+    """The models that worked on a reading's script, by the usage they left."""
+    if not reading.variant.billed:
+        return []
+    usage = [run for record in records for run in load_usage(directory / record)]
+    return list(dict.fromkeys(model_name(run.provider_label) for run in usage))
 
 
 def _company_dir(app) -> Path:
@@ -286,15 +317,12 @@ def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
 
     kind = load_type(directory)
     try:
-        if draft_metadata(directory):
-            draft_cover(directory)
-        metadata, cover = load_metadata(directory), load_cover(directory, app.log.info)
+        metadata, cover = _metadata(directory), load_cover(directory, app.log.info)
     except MetadataError as error:
         app.log.error(str(error))
         app.exit_code = 1
         return
     reading = reading_named(kind, variant)
-    usage = load_usage(directory / "gloss_usage.jsonl") if reading.variant.billed else []
     playlist = publish(
         script,
         directory,
@@ -306,7 +334,8 @@ def _publish_phase(app, directory: Path, script: Script, variant: str, *, skip):
         suffix=reading.suffix,
         cover=cover,
         comment=" ".join(filter(None, (kind.comment, metadata.comment))),
-        glossed_by=list(dict.fromkeys(model_name(run.provider_label) for run in usage)),
+        glossed_by=_models(directory, reading, "gloss_usage.jsonl"),
+        opening=ScriptSection(OPENING, []),
     )
     if playlist is None:
         app.log.warning("nothing to publish: no recited sections found")
